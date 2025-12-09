@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SecurePass - Offline Password Manager</title>
+  <link rel="icon" href="icon.png" type="image/png">
+  <link rel="stylesheet" href="styles.css?v=6">
+</head>
+<body>
+  <div id="app" class="neon-theme">
+    <!-- PIN Modal (shows first) -->
+    <div id="pinModal" class="modal active">
+      <div class="modal-content">
+        <h2>🔐 Enter PIN</h2>
+        <p id="pinMessage">First time? Set a 4-digit PIN to unlock the app.</p>
+        <div class="pin-input-group">
+          <input id="pin1" class="pin-digit" type="password" maxlength="1" placeholder="•">
+          <input id="pin2" class="pin-digit" type="password" maxlength="1" placeholder="•">
+          <input id="pin3" class="pin-digit" type="password" maxlength="1" placeholder="•">
+          <input id="pin4" class="pin-digit" type="password" maxlength="1" placeholder="•">
+        </div>
+        <button id="pinSubmit" class="btn-primary">Unlock</button>
+        <p id="pinError" class="error" style="display:none;"></p>
+      </div>
+    </div>
+
+    <!-- Main App -->
+    <header class="topbar">
+      <div class="title"><img src="icon.png" alt="" class="title-icon"><span class="title-text">Secure<span class="title-accent">Pass</span></span></div>
+      <div class="theme-switch">
+        <label>Theme:</label>
+        <select id="themeSelect">
+          <option value="neon">Neon</option>
+          <option value="classic">Classic</option>
+        </select>
+      </div>
+      <button id="changePinBtn" class="btn-small">Change PIN</button>
+    </header>
+
+    <main class="container">
+      <section class="panel left">
+        <h2>🔑 Generator</h2>
+        
+        <div class="form-group">
+          <label>Site / Service</label>
+          <input id="site" type="text" placeholder="gmail.com" class="input-field">
+        </div>
+
+        <div class="form-group">
+          <label>Username / Email</label>
+          <input id="username" type="text" placeholder="user@example.com" class="input-field">
+        </div>
+
+        <div class="form-group">
+          <label>Password Length: <span id="lengthValue">20</span></label>
+          <input id="length" type="range" min="8" max="128" value="20" class="slider">
+        </div>
+
+        <div class="button-group">
+          <button id="generate" class="btn-primary">✨ Generate</button>
+          <button id="copy" class="btn-secondary">📋 Copy</button>
+          <button id="save" class="btn-primary">💾 Save</button>
+        </div>
+
+        <div class="form-group">
+          <label>Generated Password</label>
+          <textarea id="generated" rows="3" readonly class="textarea-output"></textarea>
+        </div>
+
+        <div class="path-section">
+          <label>Save Location</label>
+          <div id="pathDisplay" class="path-display"></div>
+          <button id="togglePath" class="btn-small">👁️ Toggle Path</button>
+          <button id="changePath" class="btn-small">📁 Change Path</button>
+        </div>
+
+        <p id="message" class="message" style="display:none;"></p>
+      </section>
+
+      <section class="panel right">
+        <div class="right-header">
+          <h2>🔐 Saved Passwords</h2>
+          <button id="toggleBlur" class="btn-small blur-btn">👁️ Show</button>
+        </div>
+        <div id="passwordsContainer" class="passwords-container blurred">
+          <div id="passwordsList" class="passwords-list">
+            <p class="no-passwords">Click "Load Passwords" to view saved entries</p>
+          </div>
+        </div>
+        <div class="passwords-actions">
+          <button id="loadPasswords" class="btn-secondary">🔄 Load Passwords</button>
+          <button id="openFileBtn" class="btn-secondary">📂 Open File</button>
+          <span id="passwordCount" class="password-count">0 entries</span>
+        </div>
+        <div id="openedFilePath" class="opened-file-path" style="display:none;"></div>
+      </section>
+    </main>
+
+    <!-- Change PIN Modal -->
+    <div id="changePinModal" class="modal">
+      <div class="modal-content">
+        <h2>🔐 Change PIN</h2>
+        <p>Enter your new 4-digit PIN:</p>
+        <div class="pin-input-group">
+          <input id="newPin1" class="pin-digit" type="password" maxlength="1" placeholder="•">
+          <input id="newPin2" class="pin-digit" type="password" maxlength="1" placeholder="•">
+          <input id="newPin3" class="pin-digit" type="password" maxlength="1" placeholder="•">
+          <input id="newPin4" class="pin-digit" type="password" maxlength="1" placeholder="•">
+        </div>
+        <button id="changePinSubmit" class="btn-primary">Save New PIN</button>
+        <button id="closePinModal" class="btn-secondary">Cancel</button>
+        <p id="changePinError" class="error" style="display:none;"></p>
+      </div>
+    </div>
+
+    <!-- Change Path Modal -->
+    <div id="changePathModal" class="modal">
+      <div class="modal-content path-modal">
+        <h2>📁 Save Location Setup</h2>
+
+        <div class="path-guide">
+          <p><strong>Where should we save your passwords?</strong></p>
+          <p style="font-size: 12px; margin: 10px 0; opacity: 0.8;">Choose a location. You can use any filename you want!</p>
+        </div>
+
+        <div class="path-examples">
+          <p style="font-size: 12px; font-weight: bold; margin-bottom: 10px;">Quick Locations:</p>
+          <div class="example-buttons" id="quickLocationBtns">
+            <!-- Populated dynamically by JavaScript -->
+          </div>
+        </div>
+
+        <div class="path-input-section">
+          <label style="font-size: 12px; font-weight: bold; display: block; margin-bottom: 8px;">Or browse/enter a custom path:</label>
+          <div class="path-input-row">
+            <input id="newPath" type="text" class="input-field" placeholder="C:\MyFolder\my_secret_file.txt">
+            <button id="browsePathBtn" type="button" class="btn-browse">📂 Browse</button>
+          </div>
+          <p style="font-size: 11px; margin-top: 8px; opacity: 0.7;">💡 Click Browse to select a folder, then change the filename if you want</p>
+        </div>
+
+        <!-- Path validation info -->
+        <div id="pathValidation" class="path-validation" style="display:none;">
+          <div id="pathValidOk" class="validation-ok" style="display:none;">
+            <span>✓</span> <span id="pathValidMsg">Path is valid</span>
+          </div>
+          <div id="pathValidWarn" class="validation-warn" style="display:none;">
+            <span>⚠️</span> <span id="pathWarnMsg">Warning message</span>
+          </div>
+          <div id="pathValidError" class="validation-error" style="display:none;">
+            <span>❌</span> <span id="pathErrorMsg">Error message</span>
+          </div>
+        </div>
+
+        <!-- Folder creation confirmation -->
+        <div id="createFoldersSection" class="create-folders-section" style="display:none;">
+          <div class="folder-confirm-box">
+            <p><strong>📂 New folders will be created:</strong></p>
+            <ul id="foldersToCreate"></ul>
+            <label class="checkbox-label">
+              <input type="checkbox" id="confirmCreateFolders"> I confirm creating these folders
+            </label>
+          </div>
+        </div>
+
+        <div class="path-buttons">
+          <button id="validatePathBtn" class="btn-secondary">🔍 Validate Path</button>
+          <button id="changePathSubmit" class="btn-primary">✓ Save Location</button>
+          <button id="closePathModal" class="btn-secondary">Cancel</button>
+        </div>
+        <p id="changePathError" class="error" style="display:none;"></p>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js?v=9"></script>
+</body>
+</html>
