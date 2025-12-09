@@ -1,0 +1,130 @@
+name: Release All Platforms
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller flask python-dotenv
+
+      - name: Build EXE with PyInstaller
+        run: |
+          pyinstaller --noconfirm --onefile --noconsole --add-data "web;web" --add-data "src;src" --hidden-import flask --hidden-import tkinter --name SecurePass --clean app.py
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: dist/SecurePass.exe
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller flask python-dotenv
+
+      - name: Build Mac App with PyInstaller
+        run: |
+          pyinstaller --noconfirm --onefile --noconsole --add-data "web:web" --add-data "src:src" --hidden-import flask --hidden-import tkinter --name SecurePass --clean app.py
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-app
+          path: dist/SecurePass
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller flask python-dotenv
+
+      - name: Build Linux binary with PyInstaller
+        run: |
+          pyinstaller --noconfirm --onefile --noconsole --add-data "web:web" --add-data "src:src" --hidden-import flask --hidden-import tkinter --name SecurePass --clean app.py
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-bin
+          path: dist/SecurePass
+
+  release:
+    needs: [build-windows, build-macos, build-linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-exe
+          path: windows
+
+      - name: Download macOS artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-app
+          path: macos
+
+      - name: Download Linux artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-bin
+          path: linux
+
+      - name: Rename files for clarity
+        run: |
+          mv windows/SecurePass.exe windows/SecurePass-Windows.exe
+          mv macos/SecurePass macos/SecurePass-macOS
+          mv linux/SecurePass linux/SecurePass-Linux
+          chmod +x macos/SecurePass-macOS
+          chmod +x linux/SecurePass-Linux
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            windows/SecurePass-Windows.exe
+            macos/SecurePass-macOS
+            linux/SecurePass-Linux
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

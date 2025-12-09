@@ -1,0 +1,51 @@
+# Build artifacts
+build/
+dist/
+*.exe
+*.spec
+*.egg-info/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.manifest
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.claude/
+
+# OS
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+nul
+
+# Test/sample data (users create their own)
+passwords.txt
+passwords_custom.txt
+
+# Logs
+*.log
+npm-debug.log*
+
+# Virtual environments
+venv/
+env/
+.venv/
+
+# Unnecessary folders
+docs/
+scripts/
