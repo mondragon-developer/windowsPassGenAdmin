@@ -1,8 +1,17 @@
 import os
 import sys
+import urllib.request
+import json
 
 # Add parent directory to path so we can import from src
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+# Import version from app.py
+try:
+    from app import APP_VERSION, GITHUB_REPO
+except ImportError:
+    APP_VERSION = "1.0.0"
+    GITHUB_REPO = "mondragon-developer/windowsPassGenAdmin"
 
 from flask import Flask, request, jsonify, send_from_directory
 from src.password_utils import (
@@ -54,8 +63,16 @@ def static_files(path):
 def api_generate():
     data = request.json or {}
     length = int(data.get('length', 20))
-    pw = generate_password(length)
-    return jsonify({'password': pw})
+    uppercase = data.get('uppercase', True)
+    lowercase = data.get('lowercase', True)
+    numbers = data.get('numbers', True)
+    symbols = data.get('symbols', True)
+
+    try:
+        pw = generate_password(length, uppercase, lowercase, numbers, symbols)
+        return jsonify({'password': pw})
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
 
 @app.route('/api/save', methods=['POST'])
 def api_save():
@@ -237,6 +254,47 @@ def api_pin_verify():
         verified_pin = pin  # Store for encryption
         return jsonify({'ok': True})
     return jsonify({'ok': False}), 403
+
+@app.route('/api/version', methods=['GET'])
+def api_version():
+    """Return current app version."""
+    return jsonify({'version': APP_VERSION})
+
+@app.route('/api/check-update', methods=['GET'])
+def api_check_update():
+    """Check GitHub for latest release version."""
+    try:
+        url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+        req = urllib.request.Request(url, headers={'User-Agent': 'SecurePass-UpdateChecker'})
+
+        with urllib.request.urlopen(req, timeout=5) as response:
+            data = json.loads(response.read().decode('utf-8'))
+
+        latest_version = data.get('tag_name', '').lstrip('v')
+        release_url = data.get('html_url', f'https://github.com/{GITHUB_REPO}/releases')
+        release_name = data.get('name', f'v{latest_version}')
+
+        # Compare versions (simple string comparison works for semver)
+        current_parts = [int(x) for x in APP_VERSION.split('.')]
+        latest_parts = [int(x) for x in latest_version.split('.')]
+
+        update_available = latest_parts > current_parts
+
+        return jsonify({
+            'ok': True,
+            'current_version': APP_VERSION,
+            'latest_version': latest_version,
+            'update_available': update_available,
+            'release_url': release_url,
+            'release_name': release_name
+        })
+    except Exception as e:
+        # Silently fail - update check is not critical
+        return jsonify({
+            'ok': False,
+            'current_version': APP_VERSION,
+            'error': str(e)
+        })
 
 def run_server(host='127.0.0.1', port=5000, debug=False):
     """Run the Flask server"""

@@ -49,3 +49,6 @@ env/
 # Unnecessary folders
 docs/
 scripts/
+
+# Internal documentation
+FEATURES.md
