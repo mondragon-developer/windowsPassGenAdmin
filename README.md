@@ -6,6 +6,7 @@
 <p align="center"><strong>Offline Password Generator & Manager</strong></p>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/version-1.1.0-blue?style=flat-square" alt="Version 1.1.0">
   <img src="https://img.shields.io/badge/100%25-Offline-00d4ff?style=flat-square" alt="100% Offline">
   <img src="https://img.shields.io/badge/Zero-Tracking-7b2fff?style=flat-square" alt="Zero Tracking">
   <img src="https://img.shields.io/badge/Open-Source-00ff88?style=flat-square" alt="Open Source">
@@ -19,8 +20,6 @@
 <p align="center">
   <a href="../../releases"><img src="https://img.shields.io/badge/Download-Releases-blue?style=for-the-badge" alt="Download"></a>
   <img src="https://img.shields.io/badge/Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows">
-  <img src="https://img.shields.io/badge/macOS-000000?style=for-the-badge&logo=apple&logoColor=white" alt="macOS">
-  <img src="https://img.shields.io/badge/Linux-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Linux">
 </p>
 
 ---
@@ -30,10 +29,7 @@
 ### Option 1: Download Pre-built App (Easiest)
 
 1. Go to [**Releases**](../../releases) page
-2. Download for your platform:
-   - **Windows:** `SecurePass-Windows.exe`
-   - **macOS:** `SecurePass-macOS`
-   - **Linux:** `SecurePass-Linux`
+2. Download `SecurePass.exe` for Windows
 3. **Run it** - that's all!
 4. Your browser opens automatically
 5. **Set a 4-digit PIN** on first run (this encrypts your passwords)
@@ -41,18 +37,12 @@
 
 > **No installation, no Python needed.** Just download and run!
 
-**Note for macOS/Linux:** You may need to make the file executable first:
-```bash
-chmod +x SecurePass-macOS   # or SecurePass-Linux
-./SecurePass-macOS          # Run it
-```
-
 ### Option 2: Run from Source
 
 ```bash
 # Clone the repository
-git clone https://github.com/yourusername/passwordGenerator.git
-cd passwordGenerator
+git clone https://github.com/mondragon-developer/windowsPassGenAdmin.git
+cd windowsPassGenAdmin
 
 # Install dependencies
 pip install -r requirements.txt
@@ -69,11 +59,13 @@ python app.py
 |---------|-------------|
 | **PIN Protection** | 4-digit PIN locks the app and encrypts all saved passwords |
 | **Strong Passwords** | Generates random passwords with letters, numbers, and symbols |
+| **Character Options** | Toggle uppercase, lowercase, numbers, and symbols on/off |
 | **Encrypted Storage** | All passwords are encrypted with your PIN before saving |
 | **Custom Save Location** | Choose where to save your password file |
 | **View Saved Passwords** | Load and decrypt your saved passwords |
 | **Open Any Password File** | Browse and open `.txt` or `.txt.enc` files from anywhere |
 | **Modern Web UI** | Clean, responsive interface with Neon/Classic themes |
+| **Auto-Update Checker** | Notifies you when a new version is available |
 | **Portable** | Single EXE file, no installation required |
 | **CLI Mode** | Command-line interface available when running from source |
 
@@ -92,13 +84,14 @@ python app.py
 1. Enter your PIN to unlock
 2. Fill in Site/Service name (e.g., "gmail.com")
 3. Fill in Username/Email
-4. Adjust password length (8-128 characters)
-5. Click **Generate**
-6. Click **Save** to encrypt and store
+4. Toggle character types (uppercase, lowercase, numbers, symbols)
+5. Adjust password length (8-128 characters)
+6. Click **Generate**
+7. Click **Save** to encrypt and store
 
 ### Where Passwords Are Saved
 
-- **Default:** `C:\passwords.txt`
+- **Default:** `Documents\passwords.txt`
 - **Change anytime:** Click "Change Path" button
 - **Format:** Encrypted entries like `[ENCRYPTED]abc123...`
 
@@ -111,6 +104,7 @@ python app.py
 | **Web GUI** | Double-click EXE | Opens browser automatically, modern interface |
 | **CLI + Web Menu** | `python app.py` | Choose between CLI or Web interface |
 | **CLI Only** | `python src/cli.py` | Pure command-line experience |
+| **Native Window** | `python src/gui.py` | Desktop window (requires `pywebview`) |
 
 ---
 
@@ -125,10 +119,12 @@ python app.py
 | **100% Offline** | Runs entirely on your computer. No internet connection required or used. |
 | **No Cloud Storage** | Your passwords never leave your machine. No servers, no sync, no uploads. |
 | **No Tracking** | Zero analytics, telemetry, cookies, or logging. We don't know you exist. |
-| **No Network Calls** | The app doesn't "phone home" or communicate with any external service. |
+| **No Network Calls** | The app doesn't "phone home" or communicate with any external service.* |
 | **Local-Only Server** | Binds to `127.0.0.1` - only accessible from your own computer. |
 | **PIN Encryption** | All saved passwords are encrypted before writing to disk. |
 | **Open Source** | Full source code available - verify the security yourself. |
+
+*The only network call is the optional update checker, which fetches release info from GitHub. No user data is ever sent.
 
 ### Important: PIN and Password Files
 
@@ -187,7 +183,7 @@ passwordGenerator/
 │   ├── password_utils.py  # Core password/encryption logic
 │   ├── web_app.py         # Flask web server
 │   ├── cli.py             # Command-line interface
-│   └── gui.py             # Tkinter GUI (optional)
+│   └── gui.py             # Native window launcher (uses pywebview)
 ├── web/
 │   ├── index.html         # Web interface
 │   ├── styles.css         # Styling (Neon + Classic themes)
@@ -253,16 +249,35 @@ python -c "from src.web_app import app; app.run(debug=True)"
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/api/generate` | POST | Generate a password |
+| `/api/generate` | POST | Generate a password (supports character type options) |
 | `/api/save` | POST | Save encrypted password |
 | `/api/passwords` | GET | Load all passwords |
 | `/api/path` | GET/POST | Get/set save path |
+| `/api/path/validate` | POST | Validate a file path |
+| `/api/path/browse` | POST | Browse for folder (file dialog) |
+| `/api/file/browse` | POST | Browse for password file |
+| `/api/file/read` | POST | Read passwords from a specific file |
+| `/api/pin/status` | GET | Check if PIN is set |
 | `/api/pin/verify` | POST | Verify PIN |
 | `/api/pin/set` | POST | Set new PIN |
-| `/api/pin/change` | POST | Change existing PIN |
-| `/api/browse` | POST | Browse for folder (file dialog) |
-| `/api/validate-path` | POST | Validate a file path |
-| `/api/open-file` | POST | Open a password file |
+| `/api/version` | GET | Get current app version |
+| `/api/check-update` | GET | Check GitHub for updates |
+
+---
+
+## Changelog
+
+### v1.1.0 (Current)
+- Added auto-update checker (notifies when new version available)
+- Added character type toggles (uppercase/lowercase/numbers/symbols)
+
+### v1.0.0
+- Initial release
+- PIN-protected encryption
+- Password generation (8-128 characters)
+- Web UI with Neon/Classic themes
+- CLI mode
+- Portable single-file EXE
 
 ---
 

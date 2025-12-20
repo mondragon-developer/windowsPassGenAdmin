@@ -44,7 +44,45 @@ document.addEventListener('DOMContentLoaded', function() {
   setupEventListeners();
   updatePathDisplay();
   setupPasswordViewer();
+  checkForUpdates();
 });
+
+// ====== UPDATE CHECKER ======
+async function checkForUpdates() {
+  try {
+    const response = await fetch(`${API}/check-update`);
+    const data = await response.json();
+
+    if (data.ok && data.update_available) {
+      showUpdateBanner(data);
+    }
+  } catch (error) {
+    // Silently fail - update check is not critical
+    console.log('Update check skipped:', error.message);
+  }
+}
+
+function showUpdateBanner(data) {
+  const banner = document.getElementById('updateBanner');
+  const message = document.getElementById('updateMessage');
+  const link = document.getElementById('updateLink');
+  const dismissBtn = document.getElementById('dismissUpdate');
+
+  // Check if user dismissed this version
+  const dismissedVersion = localStorage.getItem('dismissedUpdateVersion');
+  if (dismissedVersion === data.latest_version) {
+    return;
+  }
+
+  message.textContent = `New version available: v${data.latest_version} (you have v${data.current_version})`;
+  link.href = data.release_url;
+  banner.style.display = 'flex';
+
+  dismissBtn.addEventListener('click', () => {
+    banner.style.display = 'none';
+    localStorage.setItem('dismissedUpdateVersion', data.latest_version);
+  });
+}
 
 // ====== PIN FLOW ======
 function initPinFlow() {
@@ -169,13 +207,37 @@ async function generatePassword() {
     return;
   }
 
+  // Get toggle states
+  const uppercase = document.getElementById('optUppercase').checked;
+  const lowercase = document.getElementById('optLowercase').checked;
+  const numbers = document.getElementById('optNumbers').checked;
+  const symbols = document.getElementById('optSymbols').checked;
+
+  // Validate at least one option is selected
+  if (!uppercase && !lowercase && !numbers && !symbols) {
+    showMessage('❌ Select at least one character type');
+    return;
+  }
+
   try {
     const response = await fetch(`${API}/generate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ length: parseInt(length.value) })
+      body: JSON.stringify({
+        length: parseInt(length.value),
+        uppercase,
+        lowercase,
+        numbers,
+        symbols
+      })
     });
     const data = await response.json();
+
+    if (data.error) {
+      showMessage(`❌ ${data.error}`);
+      return;
+    }
+
     generated.value = data.password;
     genCount++;
     showMessage('✓ Password generated');

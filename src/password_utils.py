@@ -195,11 +195,42 @@ def set_password_file_path(path, persist=True, create_dirs=False):
 
 # ============== PASSWORD FUNCTIONS ==============
 
-def generate_password(length=20):
-    """Generate a random password."""
-    characters = string.ascii_letters + string.digits + string.punctuation
-    password = ''.join(random.choice(characters) for _ in range(length))
-    return password
+def generate_password(length=20, uppercase=True, lowercase=True, numbers=True, symbols=True):
+    """Generate a random password with configurable character sets."""
+    characters = ''
+
+    if uppercase:
+        characters += string.ascii_uppercase  # A-Z
+    if lowercase:
+        characters += string.ascii_lowercase  # a-z
+    if numbers:
+        characters += string.digits           # 0-9
+    if symbols:
+        characters += string.punctuation      # !@#$%^&*()_+-=[]{}|;:',.<>?/`~
+
+    if not characters:
+        raise ValueError("At least one character type must be selected")
+
+    # Ensure at least one of each selected type (if length allows)
+    password = []
+    if uppercase and len(password) < length:
+        password.append(random.choice(string.ascii_uppercase))
+    if lowercase and len(password) < length:
+        password.append(random.choice(string.ascii_lowercase))
+    if numbers and len(password) < length:
+        password.append(random.choice(string.digits))
+    if symbols and len(password) < length:
+        password.append(random.choice(string.punctuation))
+
+    # Fill remaining length
+    remaining = length - len(password)
+    if remaining > 0:
+        password.extend(random.choice(characters) for _ in range(remaining))
+
+    # Shuffle to avoid predictable pattern
+    random.shuffle(password)
+
+    return ''.join(password)
 
 def save_password(site, username, password, file_path, pin=None):
     """
