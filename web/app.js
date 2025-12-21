@@ -45,7 +45,22 @@ document.addEventListener('DOMContentLoaded', function() {
   updatePathDisplay();
   setupPasswordViewer();
   checkForUpdates();
+  displayAppVersion();
 });
+
+// ====== VERSION DISPLAY ======
+async function displayAppVersion() {
+  try {
+    const response = await fetch(`${API}/version`);
+    const data = await response.json();
+    const versionEl = document.getElementById('appVersion');
+    if (versionEl && data.version) {
+      versionEl.textContent = `v${data.version}`;
+    }
+  } catch (error) {
+    console.log('Version fetch skipped:', error.message);
+  }
+}
 
 // ====== UPDATE CHECKER ======
 async function checkForUpdates() {
@@ -67,6 +82,7 @@ function showUpdateBanner(data) {
   const message = document.getElementById('updateMessage');
   const link = document.getElementById('updateLink');
   const dismissBtn = document.getElementById('dismissUpdate');
+  const updateNowBtn = document.getElementById('updateNowBtn');
 
   // Check if user dismissed this version
   const dismissedVersion = localStorage.getItem('dismissedUpdateVersion');
@@ -82,6 +98,71 @@ function showUpdateBanner(data) {
     banner.style.display = 'none';
     localStorage.setItem('dismissedUpdateVersion', data.latest_version);
   });
+
+  updateNowBtn.addEventListener('click', () => {
+    startAutoUpdate();
+  });
+}
+
+async function startAutoUpdate() {
+  const updateModal = document.getElementById('updateModal');
+  const updateStatus = document.getElementById('updateStatus');
+  const updateProgressBar = document.getElementById('updateProgressBar');
+  const updateError = document.getElementById('updateError');
+
+  // Show modal
+  updateModal.classList.add('active');
+  updateError.style.display = 'none';
+  updateProgressBar.style.width = '10%';
+
+  try {
+    // Step 1: Download update
+    updateStatus.textContent = 'Downloading update... This may take a minute.';
+    updateProgressBar.style.width = '30%';
+
+    const downloadResponse = await fetch(`${API}/download-update`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' }
+    });
+
+    const downloadData = await downloadResponse.json();
+
+    if (!downloadData.ok) {
+      throw new Error(downloadData.error || 'Download failed');
+    }
+
+    updateProgressBar.style.width = '70%';
+    updateStatus.textContent = 'Installing update...';
+
+    // Step 2: Run updater
+    const runResponse = await fetch(`${API}/run-updater`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ updater_script: downloadData.updater_script })
+    });
+
+    const runData = await runResponse.json();
+
+    if (!runData.ok) {
+      throw new Error(runData.error || 'Update failed');
+    }
+
+    updateProgressBar.style.width = '100%';
+    updateStatus.textContent = 'Update complete! App will restart...';
+
+    // App will close automatically
+
+  } catch (error) {
+    updateError.textContent = `Update failed: ${error.message}. Please use Manual Download instead.`;
+    updateError.style.display = 'block';
+    updateProgressBar.style.width = '0%';
+    updateStatus.textContent = 'Update failed';
+
+    // Close modal after 5 seconds
+    setTimeout(() => {
+      updateModal.classList.remove('active');
+    }, 5000);
+  }
 }
 
 // ====== PIN FLOW ======

@@ -260,6 +260,106 @@ def api_version():
     """Return current app version."""
     return jsonify({'version': APP_VERSION})
 
+@app.route('/api/download-update', methods=['POST'])
+def api_download_update():
+    """Download latest version and prepare updater script."""
+    import tempfile
+    import subprocess
+
+    try:
+        # Get latest release info
+        url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+        req = urllib.request.Request(url, headers={'User-Agent': 'SecurePass-UpdateChecker'})
+
+        with urllib.request.urlopen(req, timeout=10) as response:
+            data = json.loads(response.read().decode('utf-8'))
+
+        # Find Windows EXE asset
+        assets = data.get('assets', [])
+        windows_asset = None
+        for asset in assets:
+            name = asset.get('name', '').lower()
+            if 'windows' in name and name.endswith('.exe'):
+                windows_asset = asset
+                break
+
+        if not windows_asset:
+            return jsonify({'ok': False, 'error': 'Windows download not found'}), 404
+
+        download_url = windows_asset.get('browser_download_url')
+
+        # Get current EXE path
+        if getattr(sys, 'frozen', False):
+            current_exe = sys.executable
+        else:
+            return jsonify({'ok': False, 'error': 'Auto-update only works in EXE mode. Please download manually.'}), 400
+
+        # Download to temp folder
+        temp_dir = os.path.join(os.environ.get('LOCALAPPDATA', tempfile.gettempdir()), 'SecurePass', 'update')
+        os.makedirs(temp_dir, exist_ok=True)
+        new_exe_path = os.path.join(temp_dir, 'SecurePass-new.exe')
+
+        # Download the file
+        req = urllib.request.Request(download_url, headers={'User-Agent': 'SecurePass-Updater'})
+        with urllib.request.urlopen(req, timeout=120) as response:
+            with open(new_exe_path, 'wb') as f:
+                f.write(response.read())
+
+        # Create updater batch script
+        updater_script = os.path.join(temp_dir, 'updater.bat')
+        script_content = f'''@echo off
+echo Updating SecurePass...
+timeout /t 2 /nobreak >nul
+copy /Y "{new_exe_path}" "{current_exe}"
+del "{new_exe_path}"
+start "" "{current_exe}"
+del "%~f0"
+'''
+        with open(updater_script, 'w') as f:
+            f.write(script_content)
+
+        return jsonify({
+            'ok': True,
+            'updater_script': updater_script,
+            'message': 'Update downloaded. App will restart.'
+        })
+
+    except Exception as e:
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+@app.route('/api/run-updater', methods=['POST'])
+def api_run_updater():
+    """Run the updater script and shutdown the app."""
+    import subprocess
+
+    try:
+        data = request.get_json() or {}
+        updater_script = data.get('updater_script')
+
+        if not updater_script or not os.path.exists(updater_script):
+            return jsonify({'ok': False, 'error': 'Updater script not found'}), 400
+
+        # Run updater script in background
+        subprocess.Popen(
+            f'cmd /c "{updater_script}"',
+            shell=True,
+            creationflags=subprocess.CREATE_NO_WINDOW if hasattr(subprocess, 'CREATE_NO_WINDOW') else 0
+        )
+
+        # Shutdown Flask after a short delay
+        def shutdown():
+            import time
+            time.sleep(1)
+            os._exit(0)
+
+        import threading
+        threading.Thread(target=shutdown, daemon=True).start()
+
+        return jsonify({'ok': True, 'message': 'Updater started, app shutting down...'})
+
+    except Exception as e:
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
 @app.route('/api/check-update', methods=['GET'])
 def api_check_update():
     """Check GitHub for latest release version."""

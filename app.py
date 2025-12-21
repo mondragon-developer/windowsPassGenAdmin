@@ -7,7 +7,7 @@ import os
 import sys
 
 # App version - update this for each release
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.1"
 GITHUB_REPO = "mondragon-developer/windowsPassGenAdmin"
 import threading
 import time

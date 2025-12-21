@@ -70,6 +70,22 @@ body {
   background-clip: text;
 }
 
+.app-version {
+  font-size: 11px;
+  font-weight: normal;
+  opacity: 0.7;
+  margin-left: 8px;
+  letter-spacing: 1px;
+}
+
+.neon-theme .app-version {
+  color: #0a0e27;
+}
+
+.classic-theme .app-version {
+  color: #666;
+}
+
 .neon-theme .theme-switch {
   display: flex;
   gap: 15px;
@@ -1352,6 +1368,73 @@ body {
 
 .update-dismiss:hover {
   opacity: 0.7;
+}
+
+.update-btn {
+  padding: 5px 15px;
+  border-radius: 4px;
+  font-weight: bold;
+  cursor: pointer;
+  border: none;
+  transition: all 0.3s;
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+}
+
+.neon-theme .update-btn {
+  background: #00ff88;
+  color: #0a0e27;
+}
+
+.neon-theme .update-btn:hover {
+  box-shadow: 0 0 15px rgba(0, 255, 136, 0.6);
+}
+
+.classic-theme .update-btn {
+  background: #4caf50;
+  color: #ffffff;
+}
+
+.classic-theme .update-btn:hover {
+  background: #388e3c;
+}
+
+.update-progress {
+  width: 100%;
+  height: 20px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  overflow: hidden;
+  margin: 15px 0;
+}
+
+.neon-theme .update-progress {
+  border: 1px solid #00ff88;
+}
+
+.classic-theme .update-progress {
+  border: 1px solid #1976d2;
+}
+
+.update-progress-bar {
+  height: 100%;
+  width: 0%;
+  border-radius: 10px;
+  transition: width 0.3s;
+  animation: progress-pulse 1.5s infinite;
+}
+
+.neon-theme .update-progress-bar {
+  background: linear-gradient(90deg, #00ff88, #00ccff);
+}
+
+.classic-theme .update-progress-bar {
+  background: linear-gradient(90deg, #1976d2, #42a5f5);
+}
+
+@keyframes progress-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.7; }
 }
 
 /* ====== RESPONSIVE ====== */

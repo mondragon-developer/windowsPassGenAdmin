@@ -28,13 +28,26 @@
     <!-- Update Banner (hidden by default) -->
     <div id="updateBanner" class="update-banner" style="display:none;">
       <span id="updateMessage"></span>
-      <a id="updateLink" href="#" target="_blank" class="update-link">Download</a>
+      <button id="updateNowBtn" class="update-btn">Update Now</button>
+      <a id="updateLink" href="#" target="_blank" class="update-link">Manual Download</a>
       <button id="dismissUpdate" class="update-dismiss">&times;</button>
+    </div>
+
+    <!-- Update Progress Modal -->
+    <div id="updateModal" class="modal">
+      <div class="modal-content">
+        <h2>Updating SecurePass</h2>
+        <p id="updateStatus">Downloading update...</p>
+        <div class="update-progress">
+          <div id="updateProgressBar" class="update-progress-bar"></div>
+        </div>
+        <p id="updateError" class="error" style="display:none;"></p>
+      </div>
     </div>
 
     <!-- Main App -->
     <header class="topbar">
-      <div class="title"><img src="icon.png" alt="" class="title-icon"><span class="title-text">Secure<span class="title-accent">Pass</span></span></div>
+      <div class="title"><img src="icon.png" alt="" class="title-icon"><span class="title-text">Secure<span class="title-accent">Pass</span></span><span id="appVersion" class="app-version"></span></div>
       <div class="theme-switch">
         <label>Theme:</label>
         <select id="themeSelect">
