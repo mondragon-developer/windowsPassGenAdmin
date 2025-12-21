@@ -26,6 +26,31 @@ jobs:
         run: |
           pyinstaller --noconfirm --onefile --noconsole --add-data "web;web" --add-data "src;src" --hidden-import flask --hidden-import tkinter --name SecurePass --clean app.py
 
+      - name: Download Trusted Signing dlib
+        run: |
+          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.Trusted.Signing.Client" -OutFile "$env:TEMP\trustedsigning.zip"
+          Expand-Archive -Path "$env:TEMP\trustedsigning.zip" -DestinationPath "$env:TEMP\trustedsigning" -Force
+
+      - name: Create signing metadata
+        run: |
+          $content = '{"Endpoint":"https://eus.codesigning.azure.net/","CodeSigningAccountName":"mondragon-developer","CertificateProfileName":"securepass-signing"}'
+          [System.IO.File]::WriteAllText("$env:TEMP\metadata.json", $content)
+
+      - name: Azure Login
+        uses: azure/login@v2
+        with:
+          creds: '{"clientId":"${{ secrets.AZURE_CLIENT_ID }}","clientSecret":"${{ secrets.AZURE_CLIENT_SECRET }}","subscriptionId":"${{ secrets.AZURE_SUBSCRIPTION_ID }}","tenantId":"${{ secrets.AZURE_TENANT_ID }}"}'
+
+      - name: Sign EXE with Trusted Signing
+        run: |
+          $dlib = "$env:TEMP\trustedsigning\bin\x64\Azure.CodeSigning.Dlib.dll"
+          $metadata = "$env:TEMP\metadata.json"
+          & "C:\Program Files (x86)\Windows Kits\10\bin\10.0.22621.0\x64\signtool.exe" sign /v /fd SHA256 /tr "http://timestamp.acs.microsoft.com" /td SHA256 /dlib $dlib /dmdf $metadata "dist\SecurePass.exe"
+
+      - name: Verify signature
+        run: |
+          & "C:\Program Files (x86)\Windows Kits\10\bin\10.0.22621.0\x64\signtool.exe" verify /pa "dist\SecurePass.exe"
+
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
