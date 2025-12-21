@@ -6,7 +6,7 @@
 <p align="center"><strong>Offline Password Generator & Manager</strong></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.1.0-blue?style=flat-square" alt="Version 1.1.0">
+  <img src="https://img.shields.io/badge/version-1.1.1-blue?style=flat-square" alt="Version 1.1.1">
   <img src="https://img.shields.io/badge/100%25-Offline-00d4ff?style=flat-square" alt="100% Offline">
   <img src="https://img.shields.io/badge/Zero-Tracking-7b2fff?style=flat-square" alt="Zero Tracking">
   <img src="https://img.shields.io/badge/Open-Source-00ff88?style=flat-square" alt="Open Source">
@@ -65,7 +65,9 @@ python app.py
 | **View Saved Passwords** | Load and decrypt your saved passwords |
 | **Open Any Password File** | Browse and open `.txt` or `.txt.enc` files from anywhere |
 | **Modern Web UI** | Clean, responsive interface with Neon/Classic themes |
-| **Auto-Update Checker** | Notifies you when a new version is available |
+| **One-Click Updates** | Seamless auto-update - click "Update Now" and the app handles everything |
+| **Code Signed** | Digitally signed with Azure Trusted Signing - no SmartScreen warnings |
+| **Version Display** | Current version shown in header for easy reference |
 | **Portable** | Single EXE file, no installation required |
 | **CLI Mode** | Command-line interface available when running from source |
 
@@ -105,6 +107,30 @@ python app.py
 | **CLI + Web Menu** | `python app.py` | Choose between CLI or Web interface |
 | **CLI Only** | `python src/cli.py` | Pure command-line experience |
 | **Native Window** | `python src/gui.py` | Desktop window (requires `pywebview`) |
+
+---
+
+## Updates
+
+SecurePass includes a seamless auto-update system to keep you on the latest version.
+
+### How Updates Work
+
+1. **Automatic Check**: On startup, the app checks GitHub for new releases
+2. **Notification**: If a new version exists, a banner appears at the top
+3. **One-Click Update**: Click "Update Now" and the app:
+   - Downloads the new version
+   - Shows progress in a modal
+   - Closes the old version
+   - Installs the update
+   - Relaunches automatically
+4. **Fallback**: If auto-update fails, click "Manual Download" to get the file from GitHub
+
+### Your Data is Safe
+
+- Updates only replace the EXE file
+- Your PIN and settings (in `AppData\Local\SecurePass`) are preserved
+- Your saved passwords are never touched
 
 ---
 
@@ -267,7 +293,13 @@ python -c "from src.web_app import app; app.run(debug=True)"
 
 ## Changelog
 
-### v1.1.0 (Current)
+### v1.1.1 (Current)
+- **Code Signing**: Windows EXE is now digitally signed with Azure Trusted Signing (no more SmartScreen warnings!)
+- **One-Click Updates**: Seamless auto-update system - just click "Update Now" and the app handles downloading, installing, and restarting
+- **Version Display**: Current version number now shown in the header
+- **Manual Download Fallback**: If auto-update fails, users can still download manually
+
+### v1.1.0
 - Added auto-update checker (notifies when new version available)
 - Added character type toggles (uppercase/lowercase/numbers/symbols)
 
