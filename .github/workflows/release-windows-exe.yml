@@ -45,11 +45,14 @@ jobs:
         run: |
           $dlib = "$env:TEMP\trustedsigning\bin\x64\Azure.CodeSigning.Dlib.dll"
           $metadata = "$env:TEMP\metadata.json"
-          & "C:\Program Files (x86)\Windows Kits\10\bin\10.0.22621.0\x64\signtool.exe" sign /v /fd SHA256 /tr "http://timestamp.acs.microsoft.com" /td SHA256 /dlib $dlib /dmdf $metadata "dist\SecurePass.exe"
+          $signtool = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits" -Recurse -Filter "signtool.exe" | Where-Object { $_.DirectoryName -like "*x64*" } | Select-Object -First 1 -ExpandProperty FullName
+          Write-Host "Using signtool: $signtool"
+          & $signtool sign /v /fd SHA256 /tr "http://timestamp.acs.microsoft.com" /td SHA256 /dlib $dlib /dmdf $metadata "dist\SecurePass.exe"
 
       - name: Verify signature
         run: |
-          & "C:\Program Files (x86)\Windows Kits\10\bin\10.0.22621.0\x64\signtool.exe" verify /pa "dist\SecurePass.exe"
+          $signtool = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits" -Recurse -Filter "signtool.exe" | Where-Object { $_.DirectoryName -like "*x64*" } | Select-Object -First 1 -ExpandProperty FullName
+          & $signtool verify /pa "dist\SecurePass.exe"
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
