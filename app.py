@@ -30,7 +30,7 @@ from src.password_utils import (
     get_password_file_path,
     set_password_file_path,
     generate_password,
-    get_pin,
+    has_pin,
     set_pin,
     verify_pin,
     save_password
@@ -44,21 +44,21 @@ def run_cli():
     print("="*60 + "\n")
 
     # Check if PIN exists; if not, set it up
-    if not get_pin():
-        print(">>> First time? Let's set a 4-digit PIN to protect your app.\n")
+    if not has_pin():
+        print(">>> First time? Let's set a PIN or passphrase (4+ characters) to protect your app.\n")
         while True:
-            pin = input("Enter a 4-digit PIN (numbers only): ").strip()
-            if len(pin) == 4 and pin.isdigit():
+            pin = input("Enter a PIN or passphrase (at least 4 characters): ").strip()
+            if len(pin) >= 4:
                 set_pin(pin)
-                print(f"PIN saved! Your PIN is: {pin}")
+                print("PIN saved!")
                 break
             else:
-                print("  Please enter exactly 4 digits.\n")
+                print("  Please enter at least 4 characters.\n")
 
     # Verify PIN
     attempts = 3
     while attempts > 0:
-        pin_input = input(f"\nEnter your 4-digit PIN ({attempts} attempts left): ").strip()
+        pin_input = input(f"\nEnter your PIN or passphrase ({attempts} attempts left): ").strip()
         if verify_pin(pin_input):
             print("PIN correct!\n")
             break

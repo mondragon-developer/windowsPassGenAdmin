@@ -20,11 +20,11 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pyinstaller flask python-dotenv
+          pip install pyinstaller -r requirements.txt
 
       - name: Build EXE with PyInstaller
         run: |
-          pyinstaller --noconfirm --onefile --noconsole --add-data "web;web" --add-data "src;src" --hidden-import flask --hidden-import tkinter --name SecurePass --clean app.py
+          pyinstaller --noconfirm --onefile --noconsole --add-data "web;web" --add-data "src;src" --hidden-import flask --hidden-import tkinter --hidden-import cryptography --name SecurePass --clean app.py
 
       - name: Download Trusted Signing dlib
         run: |
@@ -74,11 +74,11 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pyinstaller flask python-dotenv
+          pip install pyinstaller -r requirements.txt
 
       - name: Build Mac App with PyInstaller
         run: |
-          pyinstaller --noconfirm --onefile --noconsole --add-data "web:web" --add-data "src:src" --hidden-import flask --hidden-import tkinter --name SecurePass --clean app.py
+          pyinstaller --noconfirm --onefile --noconsole --add-data "web:web" --add-data "src:src" --hidden-import flask --hidden-import tkinter --hidden-import cryptography --name SecurePass --clean app.py
 
       - name: Upload macOS artifact
         uses: actions/upload-artifact@v4
@@ -100,11 +100,11 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pyinstaller flask python-dotenv
+          pip install pyinstaller -r requirements.txt
 
       - name: Build Linux binary with PyInstaller
         run: |
-          pyinstaller --noconfirm --onefile --noconsole --add-data "web:web" --add-data "src:src" --hidden-import flask --hidden-import tkinter --name SecurePass --clean app.py
+          pyinstaller --noconfirm --onefile --noconsole --add-data "web:web" --add-data "src:src" --hidden-import flask --hidden-import tkinter --hidden-import cryptography --name SecurePass --clean app.py
 
       - name: Upload Linux artifact
         uses: actions/upload-artifact@v4

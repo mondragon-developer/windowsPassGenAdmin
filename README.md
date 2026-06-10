@@ -10,7 +10,7 @@
   <img src="https://img.shields.io/badge/100%25-Offline-00d4ff?style=flat-square" alt="100% Offline">
   <img src="https://img.shields.io/badge/Zero-Tracking-7b2fff?style=flat-square" alt="Zero Tracking">
   <img src="https://img.shields.io/badge/Open-Source-00ff88?style=flat-square" alt="Open Source">
-  <img src="https://img.shields.io/badge/PIN-Encrypted-ff6b6b?style=flat-square" alt="PIN Encrypted">
+  <img src="https://img.shields.io/badge/AES-Encrypted-ff6b6b?style=flat-square" alt="AES Encrypted">
 </p>
 
 <p align="center">
@@ -32,7 +32,7 @@
 2. Download `SecurePass.exe` for Windows
 3. **Run it** - that's all!
 4. Your browser opens automatically
-5. **Set a 4-digit PIN** on first run (this encrypts your passwords)
+5. **Set a PIN or passphrase** (4+ characters) on first run (this encrypts your passwords)
 6. Start generating and saving passwords
 
 > **No installation, no Python needed.** Just download and run!
@@ -57,10 +57,14 @@ python app.py
 
 | Feature | Description |
 |---------|-------------|
-| **PIN Protection** | 4-digit PIN locks the app and encrypts all saved passwords |
+| **PIN or Passphrase** | Unlock with a 4+ character PIN or a full passphrase; only a one-way hash is stored, never the secret itself |
+| **Authenticated Encryption** | Saved entries use AES-128-CBC + HMAC (Fernet) with a key derived via PBKDF2-HMAC-SHA256 and a random per-file salt |
 | **Strong Passwords** | Generates random passwords with letters, numbers, and symbols |
+| **Paste Custom Password** | Use your own password instead of generating one - click "Paste Custom" to paste/type it |
+| **Edit Saved Entries** | Update a saved entry's site, username, or password in place (confirmed with your PIN) |
 | **Character Options** | Toggle uppercase, lowercase, numbers, and symbols on/off |
-| **Encrypted Storage** | All passwords are encrypted with your PIN before saving |
+| **Auto-Lock** | Locks itself after 30 seconds of inactivity and re-prompts for the PIN |
+| **Reveal on PIN** | The save location and saved passwords stay hidden until you reveal them with your PIN |
 | **Custom Save Location** | Choose where to save your password file |
 | **View Saved Passwords** | Load and decrypt your saved passwords |
 | **Open Any Password File** | Browse and open `.txt` or `.txt.enc` files from anywhere |
@@ -78,8 +82,8 @@ python app.py
 ### First Time Setup
 
 1. **Run the app** (double-click EXE or `python app.py`)
-2. **Set your PIN** - Enter any 4 digits you'll remember
-3. **Done!** - Your PIN is saved and will encrypt all passwords
+2. **Set your PIN or passphrase** - At least 4 characters; a longer passphrase is stronger
+3. **Done!** - A one-way hash of it is saved, and it encrypts all passwords
 
 ### Generating Passwords
 
@@ -88,14 +92,32 @@ python app.py
 3. Fill in Username/Email
 4. Toggle character types (uppercase, lowercase, numbers, symbols)
 5. Adjust password length (8-128 characters)
-6. Click **Generate**
+6. Click **Generate** - or click **Paste Custom** to supply your own password
 7. Click **Save** to encrypt and store
+
+### Using Your Own Password
+
+Prefer a password you already have? Click **Paste Custom** instead of Generate.
+The output field becomes editable and is filled from your clipboard (or you can
+type it). Fill in the site and username, then **Save** as usual.
+
+### Editing a Saved Entry
+
+In **Saved Passwords**, click **Edit** on any entry to change its site, username,
+or password. You confirm the change with your PIN, and the file is rewritten
+safely (atomically).
+
+### Viewing and Auto-Lock
+
+- The **save location** and **saved passwords** are hidden until you reveal them with your PIN
+- After **30 seconds of inactivity** the app locks and asks for the PIN again
 
 ### Where Passwords Are Saved
 
 - **Default:** `Documents\passwords.txt`
 - **Change anytime:** Click "Change Path" button
-- **Format:** Encrypted entries like `[ENCRYPTED]abc123...`
+- **Format:** A `[SALT]` header plus one encrypted entry per line, like `[ENC2]gAAAAAB...` (each entry is a JSON object encrypted with Fernet)
+- **Older files:** Entries saved by earlier versions (`[ENCRYPTED]...`) are still read and decrypted automatically
 
 ---
 
@@ -132,6 +154,19 @@ SecurePass includes a seamless auto-update system to keep you on the latest vers
 - Your PIN and settings (in `AppData\Local\SecurePass`) are preserved
 - Your saved passwords are never touched
 
+### Upgrading from v1.0.0 or v1.1.0 (Manual)
+
+Older versions don't have auto-update. To upgrade manually:
+
+1. **Close SecurePass completely**
+   - Right-click the system tray or close the browser tab
+   - If it's still running: `Ctrl+Shift+Esc` → Find "SecurePass" → End Task
+2. **Delete or replace** the old `SecurePass.exe`
+3. **Download** the new version from [Releases](../../releases)
+4. **Run** the new EXE - your settings and passwords are preserved!
+
+> Once you're on v1.1.1+, future updates will be automatic with one click.
+
 ---
 
 ## Security & Privacy
@@ -147,7 +182,9 @@ SecurePass includes a seamless auto-update system to keep you on the latest vers
 | **No Tracking** | Zero analytics, telemetry, cookies, or logging. We don't know you exist. |
 | **No Network Calls** | The app doesn't "phone home" or communicate with any external service.* |
 | **Local-Only Server** | Binds to `127.0.0.1` - only accessible from your own computer. |
-| **PIN Encryption** | All saved passwords are encrypted before writing to disk. |
+| **Authenticated Encryption** | Saved passwords use AES-128-CBC + HMAC (Fernet); the key is derived with PBKDF2-HMAC-SHA256 (200k iterations) over a random per-file salt. |
+| **PIN Never Stored** | Only a one-way PBKDF2 hash of your PIN is written to disk; the PIN itself lives in memory only while unlocked. |
+| **Auto-Lock** | The app clears the in-memory PIN after 30 seconds of inactivity and re-prompts. |
 | **Open Source** | Full source code available - verify the security yourself. |
 
 *The only network call is the optional update checker, which fetches release info from GitHub. No user data is ever sent.
@@ -169,14 +206,17 @@ SecurePass includes a seamless auto-update system to keep you on the latest vers
 
 **Best practice:** Use one PIN consistently, or keep track of which PIN was used for each password file.
 
+> **Note on "Change PIN":** Changing your PIN updates the stored hash and applies to *new* entries going forward. It does **not** re-encrypt entries already saved in a file - those still require the PIN they were saved with. Editing an entry re-encrypts that file under the current PIN.
+
 ### Honest Limitations
 
 | Limitation | Details |
 |------------|---------|
-| **Basic Encryption** | Uses XOR + SHA-256 (obfuscation-level, not military-grade AES) |
-| **4-Digit PIN** | 10,000 possible combinations - good for casual protection |
-| **Local File Storage** | If someone accesses your computer, they could attempt to brute-force |
-| **PIN-Locked Files** | Password files only decrypt with the PIN used when saving them |
+| **Secret Strength** | A short numeric PIN is still only as strong as its length. A 4-digit PIN has 10,000 combinations; use a longer passphrase for meaningful protection. |
+| **KDF Cost** | PBKDF2 (200k iterations) slows brute-force but isn't as memory-hard as Argon2/scrypt. |
+| **Local File Storage** | Anyone with both your password file *and* your secret can decrypt it; keep your secret private. |
+| **PIN-Locked Files** | Each file's entries decrypt only with the PIN/passphrase they were saved under. |
+| **No Re-Encrypt on PIN Change** | Changing the PIN does not re-key entries already saved (see the note above). |
 
 ### Who Is This For?
 
@@ -188,8 +228,8 @@ SecurePass includes a seamless auto-update system to keep you on the latest vers
 ### Who Should Use Something Else?
 
 - Storing highly sensitive secrets (banking, crypto keys) - consider KeePass or Bitwarden
-- Enterprise or team password sharing needs
-- Users requiring military-grade encryption (AES-256)
+- Enterprise or team password sharing and sync needs
+- Users requiring a vetted, audited security model with key rotation and recovery
 
 ### Verify It Yourself
 
@@ -234,8 +274,13 @@ pip install pyinstaller
 
 # Build single-file EXE (web-only, no console)
 pyinstaller --onefile --noconsole --add-data "web;web" --add-data "src;src" \
-  --hidden-import flask --hidden-import tkinter --name SecurePass --clean app.py
+  --hidden-import flask --hidden-import tkinter --hidden-import cryptography \
+  --name SecurePass --clean app.py
 ```
+
+> The bundled `SecurePass.spec` already includes these settings. Encryption now
+> depends on the `cryptography` package, so make sure `pip install -r requirements.txt`
+> ran before building.
 
 Output: `dist/SecurePass.exe`
 
@@ -276,22 +321,34 @@ python -c "from src.web_app import app; app.run(debug=True)"
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/api/generate` | POST | Generate a password (supports character type options) |
-| `/api/save` | POST | Save encrypted password |
-| `/api/passwords` | GET | Load all passwords |
-| `/api/path` | GET/POST | Get/set save path |
+| `/api/save` | POST | Save encrypted password (requires verified PIN) |
+| `/api/passwords` | GET | Load all passwords (requires verified PIN) |
+| `/api/passwords/update` | POST | Edit a saved entry's site/username/password (requires verified PIN) |
+| `/api/path` | GET/POST | Get/set save path (GET requires verified PIN) |
 | `/api/path/validate` | POST | Validate a file path |
 | `/api/path/browse` | POST | Browse for folder (file dialog) |
 | `/api/file/browse` | POST | Browse for password file |
 | `/api/file/read` | POST | Read passwords from a specific file |
 | `/api/pin/status` | GET | Check if PIN is set |
-| `/api/pin/verify` | POST | Verify PIN |
+| `/api/pin/verify` | POST | Verify PIN (and start a session) |
 | `/api/pin/set` | POST | Set new PIN |
+| `/api/pin/lock` | POST | Clear the in-memory PIN (used by auto-lock) |
 | `/api/version` | GET | Get current app version |
 | `/api/check-update` | GET | Check GitHub for updates |
 
 ---
 
 ## Changelog
+
+### Unreleased
+
+- **Stronger encryption**: Saved entries now use AES-128-CBC + HMAC (Fernet) with a key derived via PBKDF2-HMAC-SHA256 (200k iterations) and a random per-file salt, replacing the old XOR scheme. Older `[ENCRYPTED]` files are still read and decrypted.
+- **PIN never stored in clear**: Only a one-way PBKDF2 hash of the PIN is saved; legacy plaintext PINs upgrade automatically on first unlock.
+- **Passphrases**: Unlock with a 4+ character PIN *or* a full passphrase.
+- **Paste Custom Password**: Save your own password instead of generating one.
+- **Edit saved entries**: Change an entry's site, username, or password in place (PIN-confirmed, file rewritten atomically).
+- **Reveal-on-PIN + auto-lock**: The save location and saved passwords stay hidden until revealed with the PIN, and the app locks itself after 30 seconds of inactivity.
+- **Robust storage format**: Entries are stored as JSON, so commas, colons, and quotes in any field no longer break parsing or the UI.
 
 ### v1.1.1 (Current)
 - **Code Signing**: Windows EXE is now digitally signed with Azure Trusted Signing (no more SmartScreen warnings!)

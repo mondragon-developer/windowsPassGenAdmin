@@ -2,7 +2,7 @@
 """
 Simple Password Generator Launcher
 Run this script to generate and save passwords.
-On first run, set a 4-digit PIN. Then use the app!
+On first run, set a PIN or passphrase (4+ characters). Then use the app!
 """
 import os
 import sys
@@ -15,7 +15,7 @@ from src.password_utils import (
     set_password_file_path,
     generate_password,
     create_and_save_password,
-    get_pin,
+    has_pin,
     set_pin,
     verify_pin,
     save_password
@@ -28,21 +28,21 @@ def print_header():
 
 def setup_pin():
     """Setup PIN on first run"""
-    print(">>> First time? Let's set a 4-digit PIN to protect your app.\n")
+    print(">>> First time? Let's set a PIN or passphrase (4+ characters) to protect your app.\n")
     while True:
-        pin = input("Enter a 4-digit PIN (numbers only): ").strip()
-        if len(pin) == 4 and pin.isdigit():
+        pin = input("Enter a PIN or passphrase (at least 4 characters): ").strip()
+        if len(pin) >= 4:
             set_pin(pin)
-            print(f"PIN saved! Your PIN is: {pin}")
+            print("PIN saved!")
             return
         else:
-            print("  Please enter exactly 4 digits.\n")
+            print("  Please enter at least 4 characters.\n")
 
 def verify_pin_screen():
     """Verify PIN before using app"""
     attempts = 3
     while attempts > 0:
-        pin_input = input(f"\nEnter your 4-digit PIN ({attempts} attempts left): ").strip()
+        pin_input = input(f"\nEnter your PIN or passphrase ({attempts} attempts left): ").strip()
         if verify_pin(pin_input):
             print("PIN correct!\n")
             return True
@@ -70,7 +70,7 @@ def main():
     print_header()
 
     # Check if PIN exists; if not, set it up
-    if not get_pin():
+    if not has_pin():
         setup_pin()
 
     # Verify PIN

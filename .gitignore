@@ -50,5 +50,8 @@ env/
 docs/
 scripts/
 
+# Scratch / working files
+Temp/
+
 # Internal documentation
 FEATURES.md
