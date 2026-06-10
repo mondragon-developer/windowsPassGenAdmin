@@ -6,7 +6,7 @@
 <p align="center"><strong>Offline Password Generator & Manager</strong></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.1.1-blue?style=flat-square" alt="Version 1.1.1">
+  <img src="https://img.shields.io/badge/version-1.2.0-blue?style=flat-square" alt="Version 1.2.0">
   <img src="https://img.shields.io/badge/100%25-Offline-00d4ff?style=flat-square" alt="100% Offline">
   <img src="https://img.shields.io/badge/Zero-Tracking-7b2fff?style=flat-square" alt="Zero Tracking">
   <img src="https://img.shields.io/badge/Open-Source-00ff88?style=flat-square" alt="Open Source">
@@ -340,7 +340,7 @@ python -c "from src.web_app import app; app.run(debug=True)"
 
 ## Changelog
 
-### Unreleased
+### v1.2.0 (Current)
 
 - **Stronger encryption**: Saved entries now use AES-128-CBC + HMAC (Fernet) with a key derived via PBKDF2-HMAC-SHA256 (200k iterations) and a random per-file salt, replacing the old XOR scheme. Older `[ENCRYPTED]` files are still read and decrypted.
 - **PIN never stored in clear**: Only a one-way PBKDF2 hash of the PIN is saved; legacy plaintext PINs upgrade automatically on first unlock.
@@ -350,7 +350,7 @@ python -c "from src.web_app import app; app.run(debug=True)"
 - **Reveal-on-PIN + auto-lock**: The save location and saved passwords stay hidden until revealed with the PIN, and the app locks itself after 30 seconds of inactivity.
 - **Robust storage format**: Entries are stored as JSON, so commas, colons, and quotes in any field no longer break parsing or the UI.
 
-### v1.1.1 (Current)
+### v1.1.1
 - **Code Signing**: Windows EXE is now digitally signed with Azure Trusted Signing (no more SmartScreen warnings!)
 - **One-Click Updates**: Seamless auto-update system - just click "Update Now" and the app handles downloading, installing, and restarting
 - **Version Display**: Current version number now shown in the header
