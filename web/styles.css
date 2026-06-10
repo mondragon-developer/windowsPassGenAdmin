@@ -297,10 +297,6 @@ body {
   align-items: center;
 }
 
-.neon-theme .path-hidden {
-  filter: blur(3px);
-}
-
 .neon-theme .status-box {
   background: rgba(0, 204, 255, 0.05);
   border: 1px solid #00ccff;
@@ -573,10 +569,6 @@ body {
   align-items: center;
 }
 
-.classic-theme .path-hidden {
-  filter: blur(3px);
-}
-
 .classic-theme .status-box {
   background: #f5f5f5;
   border: 1px solid #cccccc;
@@ -682,41 +674,45 @@ body {
   margin: 20px 0;
 }
 
-.neon-theme .pin-digit {
-  width: 50px;
-  height: 50px;
-  font-size: 28px;
+.neon-theme .pin-field {
+  width: 100%;
+  padding: 14px 16px;
+  font-size: 18px;
   text-align: center;
   border: 2px solid #00ff88;
   background: rgba(0, 255, 136, 0.1);
   color: #00ff88;
   border-radius: 4px;
   font-family: 'Courier New', monospace;
+  letter-spacing: 2px;
+  box-sizing: border-box;
   box-shadow: 0 0 10px rgba(0, 255, 136, 0.3);
   transition: all 0.3s;
 }
 
-.neon-theme .pin-digit:focus {
+.neon-theme .pin-field:focus {
   outline: none;
   box-shadow: 0 0 20px rgba(0, 255, 136, 0.6);
   border-color: #00ccff;
 }
 
-.classic-theme .pin-digit {
-  width: 50px;
-  height: 50px;
-  font-size: 28px;
+.classic-theme .pin-field {
+  width: 100%;
+  padding: 14px 16px;
+  font-size: 18px;
   text-align: center;
   border: 2px solid #333333;
   background: #ffffff;
   color: #333333;
   border-radius: 4px;
   font-family: 'Courier New', monospace;
+  letter-spacing: 2px;
+  box-sizing: border-box;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
   transition: all 0.3s;
 }
 
-.classic-theme .pin-digit:focus {
+.classic-theme .pin-field:focus {
   outline: none;
   border: 2px solid #000000;
   box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
@@ -1138,6 +1134,34 @@ body {
 
 .classic-theme .copy-btn:hover {
   background: #e0e0e0;
+}
+
+.edit-btn {
+  padding: 3px 8px;
+  font-size: 10px;
+  cursor: pointer;
+  border-radius: 3px;
+  transition: all 0.2s;
+  background: transparent;
+}
+
+.neon-theme .edit-btn {
+  border: 1px solid #00ccff;
+  color: #00ccff;
+}
+
+.neon-theme .edit-btn:hover {
+  background: rgba(0, 204, 255, 0.25);
+  box-shadow: 0 0 10px rgba(0, 204, 255, 0.5);
+}
+
+.classic-theme .edit-btn {
+  border: 1px solid #4a73c7;
+  color: #2a4a8c;
+}
+
+.classic-theme .edit-btn:hover {
+  background: #e6edf9;
 }
 
 .passwords-actions {

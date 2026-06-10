@@ -18,10 +18,12 @@ from src.password_utils import (
     generate_password,
     save_password,
     read_passwords,
+    update_password,
     get_password_file_path,
     set_password_file_path,
     validate_path,
-    get_pin,
+    has_pin,
+    is_legacy_pin,
     set_pin,
     verify_pin,
 )
@@ -41,8 +43,17 @@ app = Flask(__name__, static_folder=WEB_FOLDER, static_url_path='')
 # Disable caching for development
 app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 0
 
-# Store verified PIN in session (simple approach)
+# Holds the PIN once verified, used as the encryption key for the rest of the
+# process. This is a single process-wide value, which is safe only because the
+# app is a single-user server bound to 127.0.0.1; it is not per-session and not
+# thread-isolated. Revisit if this ever serves more than one local user.
 verified_pin = None
+
+def _require_pin():
+    """Return a 401 response when no PIN is verified, else None to continue."""
+    if not verified_pin:
+        return jsonify({'ok': False, 'error': 'PIN verification required'}), 401
+    return None
 
 @app.after_request
 def add_no_cache_headers(response):
@@ -85,30 +96,66 @@ def api_save():
     if not site or not username or not password:
         return jsonify({'ok': False, 'error': 'site, username, and password required'}), 400
 
+    guard = _require_pin()
+    if guard:
+        return guard
+
     try:
         file_path = get_password_file_path()
-        # Use the verified PIN for encryption
-        pin = verified_pin or get_pin()
-        save_password(site, username, password, file_path, pin)
+        # The verified PIN held in memory is the encryption key
+        save_password(site, username, password, file_path, verified_pin)
         return jsonify({'ok': True, 'path': file_path})
     except Exception as e:
         return jsonify({'ok': False, 'error': str(e)}), 400
 
 @app.route('/api/passwords', methods=['GET'])
 def api_get_passwords():
-    """Read and return all saved passwords (decrypted if PIN provided)."""
+    """Read and return all saved passwords (requires a verified PIN)."""
     global verified_pin
+    guard = _require_pin()
+    if guard:
+        return guard
     try:
         file_path = get_password_file_path()
-        pin = verified_pin or get_pin()
-        entries = read_passwords(file_path, pin)
+        entries = read_passwords(file_path, verified_pin)
         return jsonify({'ok': True, 'entries': entries, 'count': len(entries)})
+    except Exception as e:
+        return jsonify({'ok': False, 'error': str(e)}), 400
+
+@app.route('/api/passwords/update', methods=['POST'])
+def api_update_password():
+    """Edit a saved entry (site, username, password) and rewrite the file."""
+    global verified_pin
+    guard = _require_pin()
+    if guard:
+        return guard
+
+    data = request.json or {}
+    index = data.get('index')
+    site = (data.get('site') or '').strip()
+    username = (data.get('username') or '').strip()
+    password = data.get('password') or ''
+
+    # bool is a subclass of int, so reject it explicitly
+    if not isinstance(index, int) or isinstance(index, bool):
+        return jsonify({'ok': False, 'error': 'entry index required'}), 400
+
+    # Editing the default store and a separately opened file use different paths
+    file_path = (data.get('path') or '').strip() or get_password_file_path()
+
+    try:
+        update_password(file_path, index, site, username, password, verified_pin)
+        return jsonify({'ok': True})
     except Exception as e:
         return jsonify({'ok': False, 'error': str(e)}), 400
 
 @app.route('/api/path', methods=['GET', 'POST'])
 def api_path():
     if request.method == 'GET':
+        # Viewing the save location is sensitive, so it needs a verified PIN
+        guard = _require_pin()
+        if guard:
+            return guard
         return jsonify({'path': get_password_file_path()})
     else:
         data = request.json or {}
@@ -133,24 +180,31 @@ def api_validate_path():
     result = validate_path(path)
     return jsonify(result)
 
+def _with_native_dialog(picker):
+    """Run a tkinter file/folder picker behind a hidden, top-most root window.
+
+    picker receives the filedialog module and returns the chosen path (or ''
+    when the user cancels). Keeps the Tk lifecycle in one place so the dialog
+    routes don't each repeat the hidden-root boilerplate.
+    """
+    import tkinter as tk
+    from tkinter import filedialog
+
+    root = tk.Tk()
+    root.withdraw()
+    root.attributes('-topmost', True)  # Bring dialog to front
+    try:
+        return picker(filedialog)
+    finally:
+        root.destroy()
+
 @app.route('/api/path/browse', methods=['POST'])
 def api_browse_folder():
     """Open a native folder browser dialog and return the selected path."""
     try:
-        import tkinter as tk
-        from tkinter import filedialog
-
-        # Create a hidden root window
-        root = tk.Tk()
-        root.withdraw()
-        root.attributes('-topmost', True)  # Bring dialog to front
-
-        # Open folder selection dialog
-        folder_path = filedialog.askdirectory(
-            title="Select folder to save passwords"
+        folder_path = _with_native_dialog(
+            lambda fd: fd.askdirectory(title="Select folder to save passwords")
         )
-
-        root.destroy()
 
         if folder_path:
             # Convert to Windows path format and add default filename
@@ -166,26 +220,18 @@ def api_browse_folder():
 def api_browse_file():
     """Open a native file browser dialog to select a password file."""
     try:
-        import tkinter as tk
-        from tkinter import filedialog
-
-        # Create a hidden root window
-        root = tk.Tk()
-        root.withdraw()
-        root.attributes('-topmost', True)  # Bring dialog to front
-
-        # Open file selection dialog - support both .txt and .txt.enc
-        file_path = filedialog.askopenfilename(
-            title="Open Password File",
-            filetypes=[
-                ("Password files", "*.txt *.txt.enc"),
-                ("Text files", "*.txt"),
-                ("Encrypted files", "*.txt.enc"),
-                ("All files", "*.*")
-            ]
+        # Support both .txt and .txt.enc
+        file_path = _with_native_dialog(
+            lambda fd: fd.askopenfilename(
+                title="Open Password File",
+                filetypes=[
+                    ("Password files", "*.txt *.txt.enc"),
+                    ("Text files", "*.txt"),
+                    ("Encrypted files", "*.txt.enc"),
+                    ("All files", "*.*")
+                ]
+            )
         )
-
-        root.destroy()
 
         if file_path:
             # Convert to Windows path format
@@ -209,9 +255,12 @@ def api_read_file():
     if not os.path.exists(file_path):
         return jsonify({'ok': False, 'error': f'File not found: {file_path}'}), 404
 
+    guard = _require_pin()
+    if guard:
+        return guard
+
     try:
-        pin = verified_pin or get_pin()
-        entries = read_passwords(file_path, pin)
+        entries = read_passwords(file_path, verified_pin)
         return jsonify({
             'ok': True,
             'entries': entries,
@@ -223,8 +272,7 @@ def api_read_file():
 
 @app.route('/api/pin/status', methods=['GET'])
 def api_pin_status():
-    pin = get_pin()
-    return jsonify({'has_pin': pin is not None})
+    return jsonify({'has_pin': has_pin()})
 
 @app.route('/api/pin/set', methods=['POST'])
 def api_pin_set():
@@ -244,16 +292,24 @@ def api_pin_verify():
     data = request.json or {}
     pin = data.get('pin')
 
-    stored_pin = get_pin()
-
     # If no PIN set, this is first time setup
-    if stored_pin is None:
+    if not has_pin():
         return jsonify({'ok': False, 'is_new': True})
 
     if verify_pin(pin):
-        verified_pin = pin  # Store for encryption
+        verified_pin = pin  # Hold in memory for encryption this session
+        # Upgrade an old plaintext PIN to the hashed verifier on first login
+        if is_legacy_pin():
+            set_pin(pin, persist=True)
         return jsonify({'ok': True})
     return jsonify({'ok': False}), 403
+
+@app.route('/api/pin/lock', methods=['POST'])
+def api_pin_lock():
+    """Drop the in-memory PIN so the next sensitive action must re-verify."""
+    global verified_pin
+    verified_pin = None
+    return jsonify({'ok': True})
 
 @app.route('/api/version', methods=['GET'])
 def api_version():
@@ -331,6 +387,7 @@ del "%~f0"
 def api_run_updater():
     """Run the updater script and shutdown the app."""
     import subprocess
+    import tempfile
 
     try:
         data = request.get_json() or {}
@@ -339,10 +396,21 @@ def api_run_updater():
         if not updater_script or not os.path.exists(updater_script):
             return jsonify({'ok': False, 'error': 'Updater script not found'}), 400
 
-        # Run updater script in background
+        # Only ever run the updater we generated ourselves. The path arrives from
+        # the client, so confine it to our update folder and require the exact
+        # filename before executing anything.
+        update_dir = os.path.join(
+            os.environ.get('LOCALAPPDATA', tempfile.gettempdir()), 'SecurePass', 'update'
+        )
+        resolved = os.path.realpath(updater_script)
+        if (os.path.dirname(resolved) != os.path.realpath(update_dir)
+                or os.path.basename(resolved).lower() != 'updater.bat'):
+            return jsonify({'ok': False, 'error': 'Refusing to run unexpected updater path'}), 400
+
+        # Run updater script in background. Pass args as a list (no shell) so the
+        # path is never re-parsed by a command interpreter.
         subprocess.Popen(
-            f'cmd /c "{updater_script}"',
-            shell=True,
+            ['cmd', '/c', resolved],
             creationflags=subprocess.CREATE_NO_WINDOW if hasattr(subprocess, 'CREATE_NO_WINDOW') else 0
         )
 

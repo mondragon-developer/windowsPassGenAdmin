@@ -2,8 +2,15 @@ import random
 import string
 import os
 import sys
+import re
 import base64
 import hashlib
+import hmac
+import json
+
+from cryptography.fernet import Fernet, InvalidToken
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 # Try to load environment variables from a .env file if python-dotenv is available.
 try:
@@ -40,30 +47,57 @@ ENV_FILE_PATH = os.path.join(PROJECT_ROOT, ".env")
 
 # ============== ENCRYPTION FUNCTIONS ==============
 
+# Line prefixes used in the password file.
+SALT_PREFIX = "[SALT]"           # header carrying the per-file KDF salt + iterations
+ENC_PREFIX = "[ENC2]"            # current authenticated (Fernet) entry
+LEGACY_ENC_PREFIX = "[ENCRYPTED]"  # old XOR entry, read-only for migration
+
+# PBKDF2 work factor for new files. High enough to slow brute-force of a short
+# secret while staying responsive for a handful of entries on a typical machine.
+# Existing files keep whatever count is recorded in their [SALT] header, so this
+# can be raised later without locking anyone out of older data.
+KDF_ITERATIONS = 200_000
+
+def _derive_fernet_key(secret, salt, iterations):
+    """Derive a 32-byte Fernet key from the secret, per-file salt and iterations.
+
+    PBKDF2-HMAC-SHA256 makes each guess expensive, so a stolen file can no
+    longer be brute-forced instantly the way the old single-SHA256 key could.
+    """
+    kdf = PBKDF2HMAC(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=salt,
+        iterations=iterations,
+    )
+    return base64.urlsafe_b64encode(kdf.derive(secret.encode("utf-8")))
+
+def _encrypt_entry(plaintext, secret, salt, iterations):
+    """Encrypt one entry with Fernet (AES-128-CBC + HMAC) under the derived key."""
+    token = Fernet(_derive_fernet_key(secret, salt, iterations)).encrypt(plaintext.encode("utf-8"))
+    return token.decode("utf-8")
+
+def _decrypt_entry(token, secret, salt, iterations):
+    """Decrypt a Fernet token. Raises InvalidToken on a wrong key or tampering."""
+    plaintext = Fernet(_derive_fernet_key(secret, salt, iterations)).decrypt(token.encode("utf-8"))
+    return plaintext.decode("utf-8")
+
+# ---- Legacy XOR scheme (read-only, kept so old files still open) ----
+
 def _derive_key(pin):
-    """Derive a key from the 4-digit PIN using SHA-256."""
-    # Use PIN + salt to create a key
+    """Legacy: derive the old XOR key from the PIN using a single SHA-256."""
     salt = b"PasswordGeneratorSalt2024"
-    key = hashlib.sha256(pin.encode() + salt).digest()
-    return key
+    return hashlib.sha256(pin.encode() + salt).digest()
 
 def _xor_encrypt_decrypt(data, key):
-    """Simple XOR encryption/decryption (symmetric)."""
+    """Legacy: symmetric XOR over a repeating key."""
     result = bytearray()
     for i, byte in enumerate(data):
         result.append(byte ^ key[i % len(key)])
     return bytes(result)
 
-def encrypt_data(plaintext, pin):
-    """Encrypt plaintext using PIN-derived key."""
-    if not pin:
-        raise ValueError("PIN required for encryption")
-    key = _derive_key(pin)
-    encrypted = _xor_encrypt_decrypt(plaintext.encode('utf-8'), key)
-    return base64.b64encode(encrypted).decode('utf-8')
-
 def decrypt_data(encrypted_text, pin):
-    """Decrypt data using PIN-derived key."""
+    """Legacy: decrypt an old [ENCRYPTED] base64 XOR entry."""
     if not pin:
         raise ValueError("PIN required for decryption")
     key = _derive_key(pin)
@@ -232,6 +266,32 @@ def generate_password(length=20, uppercase=True, lowercase=True, numbers=True, s
 
     return ''.join(password)
 
+def _format_salt_header(salt, iterations):
+    """Build the [SALT] header line: prefix + iterations + '$' + base64 salt."""
+    return f"{SALT_PREFIX}{iterations}${base64.b64encode(salt).decode('utf-8')}"
+
+def _read_file_salt(file_path):
+    """Return (salt, iterations) from the [SALT] header, or None if absent.
+
+    Headers written before the iteration count was recorded carry only the
+    base64 salt, so those fall back to the current default iteration count.
+    """
+    if not os.path.exists(file_path):
+        return None
+    try:
+        with open(file_path, "r", encoding="utf-8") as file:
+            for line in file:
+                line = line.strip()
+                if line.startswith(SALT_PREFIX):
+                    payload = line[len(SALT_PREFIX):]
+                    if "$" in payload:
+                        iters_str, b64_salt = payload.split("$", 1)
+                        return base64.b64decode(b64_salt), int(iters_str)
+                    return base64.b64decode(payload), KDF_ITERATIONS
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+    return None
+
 def save_password(site, username, password, file_path, pin=None):
     """
     Save password to file. If PIN is provided, encrypts the entry.
@@ -241,17 +301,30 @@ def save_password(site, username, password, file_path, pin=None):
     if dirpath and not os.path.exists(dirpath):
         os.makedirs(dirpath, exist_ok=True)
 
-    entry = f"SITE NAME: {site}, USER NAME: {username}, PASSWORD: {password}"
+    # Store one JSON object per line. JSON escapes commas, colons and quotes
+    # itself, so a site/username/password containing any of them no longer
+    # collides with the field delimiters the way the old "SITE NAME: ..." text
+    # format did. ensure_ascii=False keeps non-ASCII characters readable.
+    entry = json.dumps(
+        {"site": site, "username": username, "password": password},
+        ensure_ascii=False,
+    )
 
     if pin:
-        # Encrypt the entry
-        encrypted_entry = encrypt_data(entry, pin)
-        line = f"[ENCRYPTED]{encrypted_entry}\n"
+        # All entries in a file share one derived key, so reuse the file's salt
+        # and iteration count. The first encrypted write to a file mints a fresh
+        # random salt and records it (with the iterations) in a [SALT] header.
+        info = _read_file_salt(file_path)
+        with open(file_path, 'a', encoding='utf-8') as file:
+            if info is None:
+                salt, iterations = os.urandom(16), KDF_ITERATIONS
+                file.write(_format_salt_header(salt, iterations) + "\n")
+            else:
+                salt, iterations = info
+            file.write(f"{ENC_PREFIX}{_encrypt_entry(entry, pin, salt, iterations)}\n")
     else:
-        line = f"{entry}\n"
-
-    with open(file_path, 'a', encoding='utf-8') as file:
-        file.write(line)
+        with open(file_path, 'a', encoding='utf-8') as file:
+            file.write(f"{entry}\n")
 
     return True
 
@@ -292,7 +365,7 @@ def read_passwords(file_path, pin=None):
                 # Try other encodings
                 try:
                     decrypted_text = decrypted_bytes.decode('latin-1')
-                except:
+                except (UnicodeDecodeError, ValueError):
                     return ["[Unable to decrypt legacy file - wrong PIN or incompatible format]"]
 
             # Parse the decrypted content (may be multiple lines)
@@ -307,18 +380,32 @@ def read_passwords(file_path, pin=None):
         except Exception as e:
             return [f"[Error reading legacy file: {str(e)}]"]
 
-    # Handle new format (text file with [ENCRYPTED] prefix)
+    # Per-file salt + iterations for the authenticated format; absent in
+    # legacy-only files.
+    info = _read_file_salt(file_path)
+    salt, iterations = info if info else (None, None)
+
     for line in content.split('\n'):
         line = line.strip()
-        if not line:
-            continue
+        if not line or line.startswith(SALT_PREFIX):
+            continue  # blank line or the salt header, not an entry
 
-        if line.startswith("[ENCRYPTED]"):
+        if line.startswith(ENC_PREFIX):
+            # Current authenticated format.
+            if not pin:
+                entries.append("[Encrypted entry - PIN required]")
+            elif salt is None:
+                entries.append("[Unable to decrypt - missing salt header]")
+            else:
+                try:
+                    entries.append(_decrypt_entry(line[len(ENC_PREFIX):], pin, salt, iterations))
+                except (InvalidToken, ValueError):
+                    entries.append("[Unable to decrypt - wrong PIN?]")
+        elif line.startswith(LEGACY_ENC_PREFIX):
+            # Old XOR entries, decrypted for backward compatibility.
             if pin:
                 try:
-                    encrypted_data = line[11:]  # Remove [ENCRYPTED] prefix
-                    decrypted = decrypt_data(encrypted_data, pin)
-                    entries.append(decrypted)
+                    entries.append(decrypt_data(line[len(LEGACY_ENC_PREFIX):], pin))
                 except Exception:
                     entries.append("[Unable to decrypt - wrong PIN?]")
             else:
@@ -328,46 +415,178 @@ def read_passwords(file_path, pin=None):
 
     return entries
 
+def _parse_entry(text):
+    """Turn a decrypted entry line into a {site, username, password} dict.
+
+    Understands the current JSON format and the legacy "SITE NAME: ..." text
+    format. Returns None for blank lines and bracketed status messages, which
+    are not real entries.
+    """
+    text = text.strip()
+    if not text or (text.startswith('[') and text.endswith(']')):
+        return None
+
+    if text.startswith('{'):
+        try:
+            obj = json.loads(text)
+            if all(k in obj for k in ('site', 'username', 'password')):
+                return {
+                    'site': str(obj['site']),
+                    'username': str(obj['username']),
+                    'password': str(obj['password']),
+                }
+        except (ValueError, TypeError):
+            pass  # not valid JSON, try the legacy parser
+
+    site = re.search(r'SITE NAME:\s*([^,]+)', text, re.I)
+    user = re.search(r'USER NAME:\s*([^,]+)', text, re.I)
+    pwd = re.search(r'PASSWORD:\s*(.+)$', text, re.I)
+    if site and user and pwd:
+        return {
+            'site': site.group(1).strip(),
+            'username': user.group(1).strip(),
+            'password': pwd.group(1).strip(),
+        }
+    return None
+
+def _rewrite_encrypted(file_path, parsed_entries, pin):
+    """Rewrite the whole file as encrypted entries under a fresh salt.
+
+    Used by edits: the file is replaced atomically so a crash mid-write cannot
+    truncate it. Every entry comes back out in the current authenticated format.
+    """
+    salt, iterations = os.urandom(16), KDF_ITERATIONS
+    lines = [_format_salt_header(salt, iterations)]
+    for item in parsed_entries:
+        entry = json.dumps(
+            {"site": item['site'], "username": item['username'], "password": item['password']},
+            ensure_ascii=False,
+        )
+        lines.append(f"{ENC_PREFIX}{_encrypt_entry(entry, pin, salt, iterations)}")
+
+    tmp_path = file_path + '.tmp'
+    with open(tmp_path, 'w', encoding='utf-8') as file:
+        file.write("\n".join(lines) + "\n")
+    os.replace(tmp_path, file_path)
+
+def update_password(file_path, index, site, username, password, pin):
+    """Replace the entry at the given display index, then rewrite the file.
+
+    Requires a PIN (the encryption key). Refuses to proceed if any existing
+    entry can't be read, so an edit never silently drops unreadable lines.
+    """
+    if not pin:
+        raise ValueError("PIN required to edit entries")
+    if not site or not username or not password:
+        raise ValueError("site, username, and password are required")
+
+    decrypted = read_passwords(file_path, pin)
+    parsed = [_parse_entry(line) for line in decrypted]
+
+    if index < 0 or index >= len(parsed):
+        raise ValueError("Entry not found")
+    if any(item is None for item in parsed):
+        raise ValueError("Cannot edit: some entries could not be read with this PIN")
+
+    parsed[index] = {'site': site, 'username': username, 'password': password}
+    _rewrite_encrypted(file_path, parsed, pin)
+    return True
+
 def create_and_save_password(site, username, length=20, file_path=None, pin=None):
-    """Create and save a password for a site."""
+    """Create and save a password for a site.
+
+    The PIN is the encryption key and is never persisted in the clear, so it
+    must be passed in by the caller. With pin=None the entry is saved unencrypted.
+    """
     if file_path is None:
         file_path = get_password_file_path()
-    if pin is None:
-        pin = get_pin()
 
     password = generate_password(length)
     save_password(site, username, password, file_path, pin)
     return password
 
 # ============== PIN FUNCTIONS ==============
+#
+# The PIN doubles as the encryption key, so it is never written to disk in the
+# clear. Only a one-way verifier (PBKDF2 hash + random salt) is stored, enough
+# to confirm a PIN on later launches. The plaintext PIN lives only in process
+# memory for the duration of a verified session.
 
-def get_pin():
-    """Get the stored PIN from .env file."""
+PIN_VERIFIER_KEY = "APP_PIN_HASH"
+LEGACY_PIN_KEY = "APP_PIN"  # old plaintext storage, upgraded on first verify
+
+def _hash_pin(pin, salt, iterations=KDF_ITERATIONS):
+    """Return the PBKDF2-HMAC-SHA256 digest of a PIN under the given salt."""
+    return hashlib.pbkdf2_hmac("sha256", pin.encode("utf-8"), salt, iterations)
+
+def _build_verifier(pin):
+    """Build a self-describing verifier string: scheme$iterations$salt$hash."""
+    salt = os.urandom(16)
+    digest = _hash_pin(pin, salt)
+    return "pbkdf2_sha256${}${}${}".format(
+        KDF_ITERATIONS,
+        base64.b64encode(salt).decode("utf-8"),
+        base64.b64encode(digest).decode("utf-8"),
+    )
+
+def has_pin():
+    """True when a PIN has been set (new verifier or legacy plaintext)."""
     env_vars = _read_env_file()
-    return env_vars.get("APP_PIN", None)
+    return bool(env_vars.get(PIN_VERIFIER_KEY) or env_vars.get(LEGACY_PIN_KEY))
+
+def is_legacy_pin():
+    """True when only the old plaintext PIN is stored and needs upgrading."""
+    env_vars = _read_env_file()
+    return not env_vars.get(PIN_VERIFIER_KEY) and bool(env_vars.get(LEGACY_PIN_KEY))
 
 def set_pin(pin, persist=True):
-    """Set and optionally persist the PIN to .env file."""
-    if not pin or len(pin) != 4 or not pin.isdigit():
-        raise ValueError("PIN must be exactly 4 digits")
+    """Set and optionally persist the PIN verifier to the .env file.
+
+    A PIN or passphrase of at least 4 characters is accepted. Existing 4-digit
+    PINs still pass, while longer secrets give a much larger keyspace for the
+    KDF to work from. Only the verifier hash is stored, never the PIN itself.
+    """
+    if not pin or len(pin) < 4:
+        raise ValueError("PIN must be at least 4 characters")
 
     if persist:
         env_vars = _read_env_file()
-        env_vars["APP_PIN"] = pin
+        env_vars[PIN_VERIFIER_KEY] = _build_verifier(pin)
+        env_vars.pop(LEGACY_PIN_KEY, None)  # drop any old plaintext PIN
         _write_env_file(env_vars)
 
-        # Verify the PIN was actually saved
-        saved_pin = get_pin()
-        if saved_pin != pin:
+        # Confirm the verifier round-trips before reporting success
+        if not verify_pin(pin):
             raise ValueError(f"Failed to save PIN. Check write permissions for: {ENV_FILE_PATH}")
     return True
 
 def verify_pin(entered_pin):
-    """Verify if entered PIN matches stored PIN."""
-    stored_pin = get_pin()
-    if stored_pin is None:
+    """Verify an entered PIN against the stored verifier (constant-time).
+
+    Falls back to the legacy plaintext PIN for files written before the verifier
+    format existed; callers upgrade those by re-saving on first successful login.
+    """
+    if not entered_pin:
         return False
-    return entered_pin == stored_pin
+
+    env_vars = _read_env_file()
+    verifier = env_vars.get(PIN_VERIFIER_KEY)
+    if verifier:
+        try:
+            scheme, iterations, b64_salt, b64_hash = verifier.split("$")
+            if scheme != "pbkdf2_sha256":
+                return False
+            salt = base64.b64decode(b64_salt)
+            expected = base64.b64decode(b64_hash)
+            actual = _hash_pin(entered_pin, salt, int(iterations))
+        except (ValueError, TypeError):
+            return False
+        return hmac.compare_digest(actual, expected)
+
+    legacy = env_vars.get(LEGACY_PIN_KEY)
+    if legacy is not None:
+        return hmac.compare_digest(entered_pin, legacy)
+    return False
 
 # Backwards-compatible constant export
 PASSWORD_FILE_PATH = get_password_file_path()

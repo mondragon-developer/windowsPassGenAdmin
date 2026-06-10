@@ -12,13 +12,10 @@
     <!-- PIN Modal (shows first) -->
     <div id="pinModal" class="modal active">
       <div class="modal-content">
-        <h2>🔐 Enter PIN</h2>
-        <p id="pinMessage">First time? Set a 4-digit PIN to unlock the app.</p>
+        <h2>🔐 Enter PIN or Passphrase</h2>
+        <p id="pinMessage">First time? Set a PIN or passphrase (4+ characters) to unlock the app.</p>
         <div class="pin-input-group">
-          <input id="pin1" class="pin-digit" type="password" maxlength="1" placeholder="•">
-          <input id="pin2" class="pin-digit" type="password" maxlength="1" placeholder="•">
-          <input id="pin3" class="pin-digit" type="password" maxlength="1" placeholder="•">
-          <input id="pin4" class="pin-digit" type="password" maxlength="1" placeholder="•">
+          <input id="pinInput" class="pin-field" type="password" placeholder="PIN or passphrase" autocomplete="current-password">
         </div>
         <button id="pinSubmit" class="btn-primary">Unlock</button>
         <p id="pinError" class="error" style="display:none;"></p>
@@ -105,6 +102,7 @@
 
         <div class="button-group">
           <button id="generate" class="btn-primary">✨ Generate</button>
+          <button id="pasteCustom" class="btn-secondary">📝 Paste Custom</button>
           <button id="copy" class="btn-secondary">📋 Copy</button>
           <button id="save" class="btn-primary">💾 Save</button>
         </div>
@@ -116,8 +114,8 @@
 
         <div class="path-section">
           <label>Save Location</label>
-          <div id="pathDisplay" class="path-display"></div>
-          <button id="togglePath" class="btn-small">👁️ Toggle Path</button>
+          <div id="pathDisplay" class="path-display">•••••••• (hidden)</div>
+          <button id="togglePath" class="btn-small">👁️ Show Location</button>
           <button id="changePath" class="btn-small">📁 Change Path</button>
         </div>
 
@@ -146,13 +144,10 @@
     <!-- Change PIN Modal -->
     <div id="changePinModal" class="modal">
       <div class="modal-content">
-        <h2>🔐 Change PIN</h2>
-        <p>Enter your new 4-digit PIN:</p>
+        <h2>🔐 Change PIN or Passphrase</h2>
+        <p>Enter your new PIN or passphrase (4+ characters):</p>
         <div class="pin-input-group">
-          <input id="newPin1" class="pin-digit" type="password" maxlength="1" placeholder="•">
-          <input id="newPin2" class="pin-digit" type="password" maxlength="1" placeholder="•">
-          <input id="newPin3" class="pin-digit" type="password" maxlength="1" placeholder="•">
-          <input id="newPin4" class="pin-digit" type="password" maxlength="1" placeholder="•">
+          <input id="newPinInput" class="pin-field" type="password" placeholder="New PIN or passphrase" autocomplete="new-password">
         </div>
         <button id="changePinSubmit" class="btn-primary">Save New PIN</button>
         <button id="closePinModal" class="btn-secondary">Cancel</button>
@@ -216,6 +211,49 @@
           <button id="closePathModal" class="btn-secondary">Cancel</button>
         </div>
         <p id="changePathError" class="error" style="display:none;"></p>
+      </div>
+    </div>
+
+    <!-- Edit Entry Modal -->
+    <div id="editEntryModal" class="modal">
+      <div class="modal-content">
+        <h2>✏️ Edit Entry</h2>
+        <div class="form-group">
+          <label>Site / Service</label>
+          <input id="editSite" type="text" class="input-field" placeholder="gmail.com">
+        </div>
+        <div class="form-group">
+          <label>Username / Email</label>
+          <input id="editUsername" type="text" class="input-field" placeholder="user@example.com">
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <div class="path-input-row">
+            <input id="editPassword" type="password" class="input-field" placeholder="password">
+            <button id="editPwToggle" type="button" class="btn-small">👁️ Show</button>
+          </div>
+        </div>
+        <div class="path-buttons">
+          <button id="editSubmit" class="btn-primary">💾 Save Changes</button>
+          <button id="editCancel" class="btn-secondary">Cancel</button>
+        </div>
+        <p id="editError" class="error" style="display:none;"></p>
+      </div>
+    </div>
+
+    <!-- Confirm PIN Modal (reused for revealing data and confirming edits) -->
+    <div id="confirmPinModal" class="modal">
+      <div class="modal-content">
+        <h2>🔐 Confirm PIN</h2>
+        <p id="confirmPinMessage">Enter your PIN to continue.</p>
+        <div class="pin-input-group">
+          <input id="confirmPinInput" class="pin-field" type="password" placeholder="PIN or passphrase" autocomplete="current-password">
+        </div>
+        <div class="path-buttons">
+          <button id="confirmPinSubmit" class="btn-primary">Confirm</button>
+          <button id="confirmPinCancel" class="btn-secondary">Cancel</button>
+        </div>
+        <p id="confirmPinError" class="error" style="display:none;"></p>
       </div>
     </div>
   </div>
