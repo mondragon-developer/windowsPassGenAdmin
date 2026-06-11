@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch: {}
 
 jobs:
   build-windows:
@@ -24,7 +25,7 @@ jobs:
 
       - name: Build EXE with PyInstaller
         run: |
-          pyinstaller --noconfirm --onefile --noconsole --add-data "web;web" --add-data "src;src" --hidden-import flask --hidden-import tkinter --hidden-import cryptography --name SecurePass --clean app.py
+          pyinstaller --noconfirm --onefile --noconsole --add-data "web;web" --add-data "src;src" --hidden-import flask --hidden-import tkinter --hidden-import cryptography --icon "web\icon.ico" --name SecurePass --clean app.py
 
       - name: Download Trusted Signing dlib
         run: |
@@ -61,6 +62,7 @@ jobs:
           path: dist/SecurePass.exe
 
   build-macos:
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: macos-latest
     steps:
       - name: Checkout
@@ -87,6 +89,7 @@ jobs:
           path: dist/SecurePass
 
   build-linux:
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -113,6 +116,7 @@ jobs:
           path: dist/SecurePass
 
   release:
+    if: startsWith(github.ref, 'refs/tags/')
     needs: [build-windows, build-macos, build-linux]
     runs-on: ubuntu-latest
     permissions:

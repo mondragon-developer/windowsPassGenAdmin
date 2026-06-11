@@ -24,7 +24,7 @@ jobs:
 
       - name: Build EXE with PyInstaller
         run: |
-          pyinstaller --noconfirm --onefile --console --add-data "web;web" --add-data "src;src" --hidden-import flask --hidden-import tkinter --hidden-import cryptography --name PasswordGenerator app.py
+          pyinstaller --noconfirm --onefile --console --add-data "web;web" --add-data "src;src" --hidden-import flask --hidden-import tkinter --hidden-import cryptography --icon "web\icon.ico" --name PasswordGenerator app.py
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
