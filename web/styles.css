@@ -1361,3 +1361,10 @@ body {
     width: 95% !important;
   }
 }
+
+/* Suppress stale views while a background tab revalidates its session. */
+.checking-session #app { visibility: hidden; }
+#vaultPlan { text-align: left; overflow-wrap: anywhere; padding-left: 1.25rem; }
+#vaultPlan li { margin-bottom: 0.75rem; }
+#app [hidden] { display: none; }
+.password-value { white-space: pre-wrap; }

@@ -29,10 +29,13 @@ def unlock():
         if store.verify_pin(secret):
             if store.requires_upgrade(secret):
                 print("Upgrade required. Back up your vault and settings securely first.")
+                plan = store.change_plan(secret)
+                for item in plan:
+                    print("Source", item["path"], "Records", item["count"])
                 if input("Re-encrypt the active vault including old records? (y/N) ").lower() != "y":
                     return None
                 new = new_passphrase()
-                store.change_pin(secret, new)
+                store.change_pin(secret, new, expected=plan)
                 return new
             return secret
         print("Incorrect passphrase.")

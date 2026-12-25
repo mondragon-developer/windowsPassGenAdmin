@@ -48,6 +48,7 @@ def exercise(browser, url):
     expect(tab.locator(".edit-btn")).to_be_visible()
     assert tab.locator(".password-value").last.text_content() == password
     tab.click(".edit-btn")
+    tab.check("#replacePassword")
     tab.fill("#editPassword", ' <sample "secret"> ')
     tab.click("#editSubmit")
     tab.fill("#confirmPinInput", MASTER)
@@ -57,6 +58,8 @@ def exercise(browser, url):
     tab.fill("#currentPinInput", MASTER)
     tab.fill("#newPinInput", NEXT)
     tab.fill("#repeatPinInput", NEXT)
+    tab.click("#changePinSubmit")
+    expect(tab.locator("#vaultPlan li")).to_have_count(1)
     tab.click("#changePinSubmit")
     expect(tab.locator("#pinModal")).to_be_visible()
     assert "sample" not in tab.content()

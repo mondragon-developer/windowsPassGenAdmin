@@ -159,6 +159,7 @@ def confirm():
     return jsonify(ok=True)
 
 
+@app.post("/api/pin/plan")
 @app.post("/api/pin/change")
 def change():
     with store.transaction():
@@ -172,7 +173,15 @@ def change():
                 return error("Confirm migration before continuing.", 403)
         elif not sessions.access(g.token, store.profile_id()):
             return error("Session locked.", 401)
-        store.change_pin(current, g.body.get("pin"))
+        if request.path == "/api/pin/plan":
+            return jsonify(ok=True, vaults=store.change_plan(current))
+        if not isinstance(g.body.get("vaults"), list):
+            return error("Review the vaults and entry counts before confirming.")
+        try:
+            store.change_pin(current, g.body.get("pin"), expected=g.body["vaults"])
+        except OSError:
+            sessions.clear()
+            raise
         sessions.clear()
         return jsonify(ok=True)
 
@@ -193,6 +202,15 @@ def lock():
     return jsonify(ok=True)
 
 
+@app.get("/api/session")
+def session_status():
+    # A background check must never extend the idle deadline.
+    with store.transaction():
+        if not sessions.access(g.token, store.profile_id(), touch=False):
+            return error("Session locked.", 401)
+        return jsonify(ok=True)
+
+
 @app.post("/api/activity")
 @protected()
 def activity():
@@ -207,11 +225,15 @@ def generate():
     return jsonify(password=store.generate_password(**options))
 
 
-def entry_fields():
-    fields = [g.body.get(k) for k in ("site", "username", "password")]
+def entry_fields(*, editing=False):
+    keep = editing and g.body.get("keep_password") is True
+    if keep and "password" in g.body:
+        raise store.VaultError("Choose whether to keep or replace the password.")
+    keys = ("site", "username") if keep else ("site", "username", "password")
+    fields = [g.body.get(k) for k in keys]
     if not all(isinstance(v, str) and v and len(v) <= 4096 for v in fields):
         raise store.VaultError("Enter a site, username and password (up to 4096 characters each).")
-    return fields[0].strip(), fields[1].strip(), fields[2]
+    return fields[0].strip(), fields[1].strip(), None if keep else fields[2]
 
 
 @app.post("/api/save")
@@ -253,7 +275,7 @@ def update():
     path = selected_file() if "path" in g.body else store.get_password_file_path()
     if g.session.viewed != revision(path):
         return error("Vault changed. Reload the list and review the entry again.", 409)
-    store.update_password(path, g.body.get("index"), *entry_fields(), g.session.secret)
+    store.update_password(path, g.body.get("index"), *entry_fields(editing=True), g.session.secret)
     g.session.viewed = None
     return jsonify(ok=True)
 
@@ -262,8 +284,18 @@ def update():
 @protected(reveal=True)
 def path():
     if request.method == "POST":
-        store.set_password_file_path(g.body.get("path"), create_dirs=g.body.get("create_dirs") is True,
-                                     pin=g.session.secret)
+        previous = g.body.get("previous")
+        if previous is not None:
+            failure = authenticate(g.body.get("current"))
+            if failure:
+                return failure
+        try:
+            store.set_password_file_path(g.body.get("path"), create_dirs=g.body.get("create_dirs") is True,
+                                         pin=g.session.secret, previous=previous)
+        except store.VaultError:
+            if previous is not None:
+                sessions.failed()
+            raise
         g.session.profile = store.profile_id()
     return jsonify(ok=True, path=store.get_password_file_path())
 

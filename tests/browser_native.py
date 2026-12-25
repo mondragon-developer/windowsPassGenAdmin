@@ -1,0 +1,133 @@
+"""Packaged UI regressions with synthetic credentials on native runners."""
+import json
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+
+from playwright.sync_api import expect, sync_playwright
+
+from packaged_migration import api, launch
+from test_migration import FINAL, NEW, OLD, RECORDS, legacy_profile
+
+URL = "http://127.0.0.1:5000/"
+CUSTOM = "  apple β\nsecond line ☀  "
+
+
+def confirm(tab, phrase):
+    tab.fill("#confirmPinInput", phrase)
+    tab.click("#confirmPinSubmit")
+
+
+def unlock(tab, phrase):
+    tab.goto(URL)
+    expect(tab.locator("#pinSubmit")).to_be_enabled()
+    tab.fill("#pinInput", phrase)
+    tab.click("#pinSubmit")
+    expect(tab.locator("#pinModal")).to_be_hidden()
+
+
+def reveal(tab, phrase):
+    tab.click("#loadPasswords")
+    confirm(tab, phrase)
+    expect(tab.locator(".password-value").last).to_be_visible()
+
+
+def change(tab, current, new, files):
+    tab.fill("#currentPinInput", current)
+    tab.fill("#newPinInput", new)
+    tab.fill("#repeatPinInput", new)
+    tab.click("#changePinSubmit")
+    rows = tab.locator("#vaultPlan li")
+    expect(rows).to_have_count(len(files))
+    assert rows.all_text_contents() == [f"{path} — {count} entries" for path, count in files]
+    tab.click("#changePinSubmit")
+    expect(tab.locator("#pinMessage")).to_contain_text("updated", timeout=15000)
+    assert not rows.count()
+
+
+def check_locked(tab):
+    expect(tab.locator("#pinModal")).to_be_visible(timeout=5000)
+    assert tab.locator(".password-value").count() == 0
+    assert tab.locator("#editEntryModal").is_hidden()
+    for field in ("#editPassword", "#site", "#editSite", "#generated", "#newPinInput", "#currentPinInput"):
+        assert tab.input_value(field) == ""
+    assert "second line" not in tab.content()
+
+
+def exercise(browser, home, first):
+    errors = []
+    ctx = browser.new_context(permissions=[], viewport={"width": 1420, "height": 960})
+    ctx.on("weberror", lambda error: errors.append(error.error.name))
+    a = ctx.new_page()
+    unlock(a, OLD)
+    change(a, OLD, NEW, [(first, len(RECORDS))])
+    unlock(a, NEW)
+    a.click("#changePath")
+    confirm(a, NEW)
+    second = home / "secondary.vault"
+    a.fill("#newPath", str(second))
+    a.click("#changePathSubmit")
+    expect(a.locator("#changePathModal")).to_be_hidden()
+    a.fill("#site", "sample.invalid")
+    a.fill("#username", "test")
+    a.click("#pasteCustom")
+    a.fill("#generated", CUSTOM)
+    a.click("#save")
+    expect(a.locator("#generated")).to_have_value("")
+    a.click("#loadPasswords")
+    expect(a.locator(".password-value").last).to_be_visible()
+    assert a.locator(".password-value").last.text_content() == CUSTOM
+    a.click(".edit-btn")
+    assert a.locator("#editPassword").is_hidden()
+    a.fill("#editSite", "changed.invalid")
+    a.click("#editSubmit")
+    confirm(a, NEW)
+    expect(a.locator(".password-site")).to_have_text("changed.invalid")
+
+    # The same browser and a completely independent storage partition.
+    b = ctx.new_page()
+    c = browser.new_page()
+    for tab in (b, c):
+        unlock(tab, NEW)
+        reveal(tab, NEW)
+        assert tab.locator(".password-value").last.text_content() == CUSTOM
+        tab.click(".edit-btn")
+        tab.check("#replacePassword")
+        tab.fill("#editPassword", "unsaved synthetic data")
+    a.bring_to_front()
+    a.click("#changePinBtn")
+    change(a, NEW, FINAL, [(second, 1), (first, len(RECORDS))])
+    for tab in (b, c):
+        tab.bring_to_front()
+        check_locked(tab)
+    ctx.close()
+    c.close()
+    assert not errors, errors
+
+
+def main():
+    binary = Path(sys.argv[1]).resolve(strict=True)
+    with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
+        home = Path(temp).resolve() / "test"
+        first = legacy_profile(home)
+        browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
+        print("Test browser", browser.version, flush=True)
+        with launch(binary, home):
+            exercise(browser, home, first)
+        browser.close()
+        with launch(binary, home):
+            api("pin/verify", {"pin": NEW}, expected=403)
+            token = api("pin/verify", {"pin": FINAL})["token"]
+            api("pin/confirm", {"pin": FINAL}, token)
+            data = api("passwords", token=token)
+            assert [json.loads(row) for row in data["entries"]] == [
+                dict(site="changed.invalid", username="test", password=CUSTOM)]
+            api("path", {"path": str(first)}, token)
+            restored = api("passwords", token=token)
+            assert [json.loads(row) for row in restored["entries"]] == RECORDS
+    print("PASS: packaged UI migration, exact edit, two vaults, tab revocation and restart")
+
+
+if __name__ == "__main__":
+    main()

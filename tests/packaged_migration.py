@@ -12,7 +12,7 @@ import tempfile
 import time
 import unittest
 
-from test_migration import NEW, OLD, RECORDS, check_profile, legacy_profile, profile_env, restore_to
+from test_migration import NEW, OLD, RECORDS, check_profile, legacy_profile, profile_env, restore_to, settings
 
 
 def api(route, body=None, token="", expected=200):
@@ -79,6 +79,20 @@ def confirm_entries():
 
 
 class PackagedMigration(unittest.TestCase):
+    def test_missing_legacy_source_does_not_report_success(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            home = root / "primary"
+            path = legacy_profile(home)
+            original = path.read_bytes(), settings(home).read_bytes()
+            moved = path.rename(root / "moved.txt")
+            with launch(BINARY, home):
+                change = {"current": OLD, "upgrade": True}
+                api("pin/plan", change, expected=400)
+                api("pin/change", dict(change, pin=NEW, vaults=[]), expected=400)
+                self.assertFalse((settings(home).parent / "passwords.vault").exists())
+                self.assertEqual(original, (moved.read_bytes(), settings(home).read_bytes()))
+
     def test_migrate_restart_and_restore(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
@@ -88,7 +102,10 @@ class PackagedMigration(unittest.TestCase):
                 result = api("pin/verify", {"pin": OLD}, expected=403)
                 self.assertTrue(result["upgrade"])
                 self.assertNotIn("token", result)
-                self.assertTrue(api("pin/change", {"current": OLD, "pin": NEW, "upgrade": True})["ok"])
+                change = {"current": OLD, "upgrade": True}
+                plan = api("pin/plan", change)["vaults"]
+                self.assertEqual([(v["path"], v["count"]) for v in plan], [(str(path), len(RECORDS))])
+                self.assertTrue(api("pin/change", dict(change, pin=NEW, vaults=plan))["ok"])
                 check_profile(home, path)
                 confirm_entries()
             with launch(BINARY, home):

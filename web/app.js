@@ -76,6 +76,37 @@ let lastActivity = 0;
 let lockDeadline = 0;
 let absoluteDeadline = 0;
 let confirmEdit = false;
+let changePlan = null;
+let changeRevision = 0;
+let checkingEpoch = null;
+const lockChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('securepass-lock') : null;
+if (lockChannel) {
+  lockChannel.onmessage = event => {
+    if (event.data === 'phrase-changed') lockApp();
+  };
+}
+
+// Broadcast only a lock signal. An independent, non-renewing server check
+// covers other browser profiles, missed messages and changes via the CLI.
+async function checkSession() {
+  const epoch = generation;
+  if (!pinVerified || checkingEpoch === epoch || document.getElementById('changePinSubmit').disabled) return;
+  if (Date.now() >= lockDeadline) return lockApp();
+  checkingEpoch = epoch;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const data = await api(API + '/session', { signal: controller.signal });
+    if (epoch !== generation) return;
+    if (!data.ok || Date.now() >= lockDeadline) return lockApp();
+    if (!document.hidden) document.documentElement.classList.remove('checking-session');
+  } catch {
+    if (epoch === generation) lockApp();
+  } finally {
+    clearTimeout(timer);
+    if (checkingEpoch === epoch) checkingEpoch = null;
+  }
+}
 
 async function api(url, options = {}) {
   const epoch = generation;
@@ -270,7 +301,10 @@ function lockApp() {
   editingIndex = null;
   hideSensitiveUI();
   closeAllModals();
-  resetPathValidation();
+  closeChange();
+  closeEdit();
+  closePathModal();
+  document.documentElement.classList.remove('checking-session');
   document.querySelectorAll('input[type="text"], input[type="password"], textarea')
     .forEach(field => { field.value = ''; });
   for (const id of ['openedFilePath', 'message', 'foldersToCreate', 'pathValidMsg',
@@ -292,6 +326,11 @@ function lockApp() {
 }
 
 function resetIdleTimer(event) {
+  if (upgrading) {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(lockApp, IDLE_MS);
+    return;
+  }
   if (!pinVerified) return;
   if (Date.now() >= lockDeadline) return lockApp();
   clearTimeout(idleTimer);
@@ -323,13 +362,19 @@ function setupEventListeners() {
   changePinBtn.addEventListener('click', () => showChange(false));
   document.getElementById('lockBtn').addEventListener('click', lockApp);
   document.addEventListener('visibilitychange', () => {
-    if (pinVerified && Date.now() >= lockDeadline) lockApp();
+    if (!pinVerified) return;
+    document.documentElement.classList.add('checking-session');
+    if (!document.hidden) checkSession();
   });
-  window.addEventListener('pagehide', () => { if (pinVerified) lockApp(); });
+  setInterval(checkSession, 800);
+  window.addEventListener('pageshow', () => { if (pinVerified) checkSession(); });
+  window.addEventListener('pagehide', () => { if (pinVerified || upgrading) lockApp(); });
   document.getElementById('closePinModal').addEventListener('click', closeChange);
   document.getElementById('closePathModal').addEventListener('click', closePathModal);
 
   document.getElementById('changePinSubmit').addEventListener('click', changePin);
+  changePinModal.addEventListener('input', resetChangePlan);
+  document.getElementById('adoptVault').addEventListener('change', resetAdoptFields);
   document.getElementById('validatePathBtn').addEventListener('click', validatePath);
   document.getElementById('changePathSubmit').addEventListener('click', changePath);
 
@@ -362,7 +407,7 @@ function setupEventListeners() {
   // Edit entry modal
   document.getElementById('editSubmit').addEventListener('click', submitEdit);
   document.getElementById('editCancel').addEventListener('click', closeEdit);
-  document.getElementById('editPwToggle').addEventListener('click', toggleEditPassword);
+  document.getElementById('replacePassword').addEventListener('change', resetReplacement);
 
   // Reset the inactivity timer on any user activity
   ['mousedown', 'keydown', 'touchstart', 'scroll', 'click'].forEach((evt) => {
@@ -383,33 +428,26 @@ async function submitConfirmPin() {
   }
 }
 
-function toggleEditPassword() {
+function resetReplacement() {
   const input = document.getElementById('editPassword');
-  const toggle = document.getElementById('editPwToggle');
-  if (input.type === 'password') {
-    input.type = 'text';
-    toggle.textContent = '🙈 Hide';
-  } else {
-    input.type = 'password';
-    toggle.textContent = '👁️ Show';
-  }
+  input.value = '';
+  input.hidden = !document.getElementById('replacePassword').checked;
 }
 
 function closeEdit() {
   const modal = document.getElementById('editEntryModal');
   modal.classList.remove('active');
   modal.querySelectorAll('input').forEach(field => { field.value = ''; });
+  document.getElementById('replacePassword').checked = false;
+  resetReplacement();
   editingIndex = null;
 }
 
-function openEditModal(index, site, username, password) {
+function openEditModal(index, site, username) {
+  closeEdit();
   editingIndex = index;
   document.getElementById('editSite').value = site;
   document.getElementById('editUsername').value = username;
-  const pw = document.getElementById('editPassword');
-  pw.value = password;
-  pw.type = 'password';
-  document.getElementById('editPwToggle').textContent = '👁️ Show';
   document.getElementById('editError').style.display = 'none';
   document.getElementById('editEntryModal').classList.add('active');
   document.getElementById('editSite').focus();
@@ -424,9 +462,10 @@ function showEditError(msg) {
 async function submitEdit() {
   const site = document.getElementById('editSite').value.trim();
   const username = document.getElementById('editUsername').value.trim();
+  const replace = document.getElementById('replacePassword').checked;
   const password = document.getElementById('editPassword').value;
 
-  if (!site || !username || !password) {
+  if (!site || !username || (replace && !password)) {
     showEditError('Site, username, and password are required');
     return;
   }
@@ -435,7 +474,9 @@ async function submitEdit() {
   if (!(await requestPin('Confirm your passphrase to save changes.', true))) return;
 
   try {
-    const body = { index: editingIndex, site, username, password };
+    const body = { index: editingIndex, site, username };
+    if (replace) body.password = password;
+    else body.keep_password = true;
     if (currentViewPath) body.path = currentViewPath;
 
     const data = await api(`${API}/passwords/update`, {
@@ -622,7 +663,17 @@ async function openPathModal() {
   document.getElementById('confirmCreateFolders').checked = false;
 }
 
+function resetAdoptFields() {
+  const adopt = document.getElementById('adoptVault').checked;
+  document.getElementById('adoptFields').hidden = !adopt;
+  document.getElementById('adoptPrevious').value = '';
+  document.getElementById('adoptCurrent').value = '';
+  document.getElementById('changePathSubmit').textContent = adopt ? 'Re-encrypt and switch' : 'Save Location';
+}
+
 function closePathModal() {
+  document.getElementById('adoptVault').checked = false;
+  resetAdoptFields();
   changePathModal.classList.remove('active');
   resetPathValidation();
 }
@@ -725,7 +776,11 @@ async function changePath() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         path: newPath,
-        create_dirs: needsConfirmation
+        create_dirs: needsConfirmation,
+        ...(document.getElementById('adoptVault').checked ? {
+          previous: document.getElementById('adoptPrevious').value,
+          current: document.getElementById('adoptCurrent').value
+        } : {})
       })
     });
 
@@ -750,12 +805,21 @@ function showPathError(msg) {
   document.getElementById('changePathError').style.display = 'inline';
 }
 
+function resetChangePlan() {
+  changeRevision++;
+  changePlan = null;
+  document.getElementById('vaultPlan').replaceChildren();
+  document.getElementById('changePinSubmit').textContent = 'Review vaults';
+}
+
 function showChange(upgrade) {
+  resetChangePlan();
+  if (upgrade) idleTimer = setTimeout(lockApp, IDLE_MS);
   upgrading = upgrade;
   if (upgrade) pinModal.classList.remove('active');
   document.getElementById('changeInfo').textContent = (upgrade
     ? 'Upgrade required. Back up settings and the active vault first. This converts older records, including any plaintext. '
-    : 'This changes only the active vault. Keep the old phrase for other files. ') +
+    : 'Check every listed file. Register other working vaults via Change Path first. Backups and unlisted files keep their previous phrase. ') +
     'Use a unique new passphrase of 15–256 characters.';
   document.getElementById('changePinError').textContent = '';
   changePinModal.classList.add('active');
@@ -763,6 +827,8 @@ function showChange(upgrade) {
 }
 
 function closeChange() {
+  resetChangePlan();
+  if (upgrading) clearTimeout(idleTimer);
   changePinModal.classList.remove('active');
   changePinModal.querySelectorAll('input').forEach(field => { field.value = ''; });
   if (upgrading) pinModal.classList.add('active');
@@ -779,20 +845,45 @@ async function changePin() {
     error.textContent = 'New passphrases do not match.';
     return;
   }
+  const revision = changeRevision;
+  const commit = changePlan !== null;
+  const epoch = generation;
+  error.textContent = '';
   button.disabled = true;
+  document.getElementById('closePinModal').disabled = commit;
+  changePinModal.querySelectorAll('input').forEach(field => { field.readOnly = commit; });
   try {
-    const data = await post('/pin/change', { current, pin, upgrade: upgrading });
+    const data = commit
+      ? await post('/pin/change', { current, pin, upgrade: upgrading, vaults: changePlan })
+      : await post('/pin/plan', { current, upgrade: upgrading });
+    if (revision !== changeRevision) return;
     if (!data.ok) {
+      resetChangePlan();
       error.textContent = data.error || 'Change failed.';
       return;
     }
-    closeChange();
+    if (!commit) {
+      changePlan = data.vaults;
+      for (const item of changePlan) {
+        const row = document.createElement('li');
+        row.textContent = item.path + ' — ' + item.count + ' entries';
+        document.getElementById('vaultPlan').appendChild(row);
+      }
+      button.textContent = 'Confirm and re-encrypt listed vaults';
+      return;
+    }
+    lockChannel?.postMessage('phrase-changed');
     lockApp();
-    pinMessage.textContent = 'Active vault updated. Unlock with your new passphrase.';
+    pinMessage.textContent = 'Listed vaults updated. Unlock with your new passphrase.';
   } catch {
-    error.textContent = 'Check your local profile before retrying.';
+    if (epoch === generation) {
+      resetChangePlan();
+      error.textContent = 'Check your local profile before retrying.';
+    }
   } finally {
     button.disabled = false;
+    document.getElementById('closePinModal').disabled = false;
+    changePinModal.querySelectorAll('input').forEach(field => { field.readOnly = false; });
   }
 }
 
@@ -909,7 +1000,7 @@ function displayPasswords(entries) {
     const header = add(card, 'div', 'password-entry-header');
     add(header, 'span', 'password-site', site);
     add(header, 'button', 'edit-btn', '✏️ Edit').addEventListener('click',
-      () => openEditModal(index, site, username, password));
+      () => openEditModal(index, site, username));
     for (const [label, value] of [['User', username], ['Pass', password]]) {
       const row = add(card, 'div', 'password-row');
       add(row, 'span', 'password-label', label + ':');
