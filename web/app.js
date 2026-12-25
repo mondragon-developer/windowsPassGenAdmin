@@ -79,6 +79,7 @@ let confirmEdit = false;
 let changePlan = null;
 let changeRevision = 0;
 let checkingEpoch = null;
+let visibilityEpoch = 0;
 const lockChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('securepass-lock') : null;
 if (lockChannel) {
   lockChannel.onmessage = event => {
@@ -93,18 +94,23 @@ async function checkSession() {
   if (!pinVerified || checkingEpoch === epoch || document.getElementById('changePinSubmit').disabled) return;
   if (Date.now() >= lockDeadline) return lockApp();
   checkingEpoch = epoch;
+  const visibility = visibilityEpoch;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10000);
   try {
     const data = await api(API + '/session', { signal: controller.signal });
     if (epoch !== generation) return;
     if (!data.ok || Date.now() >= lockDeadline) return lockApp();
-    if (!document.hidden) document.documentElement.classList.remove('checking-session');
+    if (!document.hidden && visibility === visibilityEpoch) {
+      document.documentElement.classList.remove('checking-session');
+    }
   } catch {
     if (epoch === generation) lockApp();
   } finally {
     clearTimeout(timer);
     if (checkingEpoch === epoch) checkingEpoch = null;
+    // A result requested before a tab switch cannot authorize revealing it now.
+    if (epoch === generation && visibility !== visibilityEpoch && !document.hidden) checkSession();
   }
 }
 
@@ -201,6 +207,7 @@ function showPinError(msg) {
 function onUnlocked(msg) {
   document.querySelectorAll('main, header').forEach(section => { section.inert = false; });
   pinVerified = true;
+  if (document.hidden) document.documentElement.classList.add('checking-session');
   absoluteDeadline = Date.now() + 15 * 60 * 1000;
   lockDeadline = Date.now() + IDLE_MS;
   sensitiveRevealed = false;
@@ -362,6 +369,7 @@ function setupEventListeners() {
   changePinBtn.addEventListener('click', () => showChange(false));
   document.getElementById('lockBtn').addEventListener('click', lockApp);
   document.addEventListener('visibilitychange', () => {
+    visibilityEpoch++;
     if (!pinVerified) return;
     document.documentElement.classList.add('checking-session');
     if (!document.hidden) checkSession();

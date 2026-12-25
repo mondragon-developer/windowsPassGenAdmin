@@ -55,6 +55,37 @@ def check_locked(tab):
     assert "second line" not in tab.content()
 
 
+def check_foreground_validation(page):
+    # Hold two real status replies. The one begun before the visibility
+    # transition must not uncover entries while the new check is outstanding.
+    pending = []
+
+    def hold(route):
+        pending.append((route, route.fetch()))
+
+    def release():
+        route, response = pending.pop(0)
+        assert response.ok
+        route.fulfill(response=response)
+
+    def wait_request():
+        for _ in range(100):
+            if pending:
+                return
+            page.wait_for_timeout(50)
+        raise AssertionError("Missing session revalidation")
+
+    page.route("**/api/session", hold)
+    wait_request()
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    release()
+    wait_request()
+    assert page.locator("#app").is_hidden()
+    release()
+    page.unroute("**/api/session", hold)
+    expect(page.locator(".password-value").last).to_be_visible()
+
+
 def exercise(browser, home, first):
     errors = []
     ctx = browser.new_context(permissions=[], viewport={"width": 1420, "height": 960})
@@ -78,6 +109,7 @@ def exercise(browser, home, first):
     a.click("#loadPasswords")
     expect(a.locator(".password-value").last).to_be_visible()
     assert a.locator(".password-value").last.text_content() == CUSTOM
+    check_foreground_validation(a)
     a.click(".edit-btn")
     assert a.locator("#editPassword").is_hidden()
     a.fill("#editSite", "changed.invalid")

@@ -340,9 +340,17 @@ def change_pin(current, new, *, expected=None):
 
         new_hash = _build_verifier(new)
         if len(paths) > 1:
+            original_config = ENV_FILE_PATH.read_bytes()
             records = rotation.prepare(ENV_FILE_PATH.parent, outputs())
             values.update(PENDING_HASH=new_hash, ROTATION=json.dumps(records))
-            _write_env_file(values)
+            try:
+                _write_env_file(values)
+            except (OSError, VaultError):
+                # Directory sync may fail after os.replace already published
+                # the journal. Only discard stages if it definitely did not.
+                if ENV_FILE_PATH.read_bytes() == original_config:
+                    rotation.cleanup(ENV_FILE_PATH.parent, records)
+                raise
             _finish_rotation(values, records)
             return
         (path, old_digest, encoded), = outputs()

@@ -231,6 +231,27 @@ class Storage(Profile):
         self.path.write_bytes(good)
         self.assertTrue(store.verify_pin(MASTER))
 
+    def test_manifest_failure_keeps_stages_only_if_published(self):
+        second = self.two_vaults()
+        original = self.config.read_bytes(), self.path.read_bytes(), second.read_bytes()
+        write = store._write_env_file
+
+        def fail_after(values):
+            write(values)
+            raise OSError("simulated sync failure")
+
+        with patch.object(store, "_write_env_file", side_effect=OSError), self.assertRaises(OSError):
+            store.change_pin(MASTER, NEXT)
+        self.assertEqual(original, (self.config.read_bytes(), self.path.read_bytes(), second.read_bytes()))
+        self.assertFalse(list(self.home.glob(".securepass-rotation-*")))
+        with patch.object(store, "_write_env_file", side_effect=fail_after), self.assertRaises(OSError):
+            store.change_pin(MASTER, NEXT)
+        self.assertEqual(len(list(self.home.glob(".securepass-rotation-*"))), 2)
+        self.assertTrue(store.verify_pin(NEXT))
+        self.assertEqual(self.entries(NEXT), [ITEM])
+        self.assertEqual(vault.decode(second.read_bytes(), NEXT)[0]["site"], "second.invalid")
+        self.assertFalse(list(self.home.glob(".securepass-rotation-*")))
+
     def test_interrupted_rotation_refuses_unexpected_contents(self):
         second = self.two_vaults()
         original = self.path.read_bytes()
