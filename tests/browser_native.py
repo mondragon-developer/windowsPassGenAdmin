@@ -7,7 +7,7 @@ import tempfile
 
 from playwright.sync_api import expect, sync_playwright
 
-from packaged_migration import api, launch
+from packaged_migration import api, launch, test_home
 from test_migration import FINAL, NEW, OLD, RECORDS, legacy_profile
 
 URL = "http://127.0.0.1:5000/"
@@ -141,7 +141,7 @@ def exercise(browser, home, first):
 def main():
     binary = Path(sys.argv[1]).resolve(strict=True)
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
-        home = Path(temp).resolve() / "test"
+        home = test_home(Path(temp).resolve() / "test")
         first = legacy_profile(home)
         browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
         print("Test browser", browser.version, flush=True)

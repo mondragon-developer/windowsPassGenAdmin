@@ -1,0 +1,112 @@
+name: SecurePass 1.2.2-dev test installers
+
+on:
+  push:
+    branches: ['test/securepass-installers-1.2.2-dev']
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    if: github.repository == 'mondragon-developer/windowsPassGenAdmin' && contains(github.event.head_commit.message, '[install-test]')
+    name: Install and recover on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, macos-15-intel]
+    env:
+      PYTHONUTF8: '1'
+      PYTHONNOUSERSITE: '1'
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - name: Check reviewed application inputs and install pinned dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code 8bf64364e1421d9da2c64efdc8cf0c019ae69c92 HEAD -- app.py src web requirements.txt requirements-build.txt
+          if [[ "$RUNNER_OS" == macOS && "$(uname -m)" == x86_64 ]]; then
+            export OPENSSL_DIR="$(brew --prefix openssl@3)"
+            export OPENSSL_STATIC=1
+          fi
+          python -m pip install --require-hashes -r requirements.txt -r requirements-build.txt
+          python -m pip check
+      - name: Run source migration and recovery tests
+        run: python -m unittest discover -s tests -v
+      - name: Build the separate lab application
+        run: python installers/build.py
+      - name: Sign and verify Windows application with Azure
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+        run: ./installers/windows.ps1 sign-app
+      - name: Create per-user Windows setup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./installers/windows.ps1 package
+      - name: Sign and verify Windows installer with Azure
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+        run: ./installers/windows.ps1 sign-setup
+      - name: Install Windows setup and verify installed publisher and bytes
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./installers/windows.ps1 install
+      - name: Sign locally, verify DMG and install the macOS application
+        if: runner.os == 'macOS'
+        run: bash installers/macos.sh
+      - name: Recover a synthetic vault without its original and check missing-source refusal
+        env:
+          SP_TEST_INSTALLED: '1'
+        run: python tests/packaged_migration.py "${{ env.SP_BINARY }}"
+      - name: Prepare browser for installed tests
+        run: |
+          python -m pip install --require-hashes -r tests/browser.txt
+          python -m pip check
+          python -m playwright install --only-shell chromium
+      - name: Check multiline edits, tab locking and rotation after restart
+        env:
+          SP_TEST_INSTALLED: '1'
+        run: python tests/browser_native.py "${{ env.SP_BINARY }}"
+      - name: Record tested binary and verify installer digest
+        id: receipt
+        run: python installers/receipt.py
+      - name: Store test installer for 14 days
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: package
+        with:
+          path: ${{ steps.receipt.outputs.file }}
+          if-no-files-found: error
+          archive: false
+          retention-days: 14
+      - name: Check uploaded file SHA-256
+        shell: bash
+        env:
+          REMOTE_DIGEST: ${{ steps.package.outputs.artifact-digest }}
+          TESTED_DIGEST: ${{ steps.receipt.outputs.digest }}
+        run: |
+          set -euo pipefail
+          test "${REMOTE_DIGEST#sha256:}" = "$TESTED_DIGEST"
+      - name: Store verification receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: receipt-${{ matrix.os }}
+          path: receipt.json
+          if-no-files-found: error
+          retention-days: 14

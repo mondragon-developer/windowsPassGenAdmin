@@ -1,0 +1,74 @@
+param([Parameter(Mandatory)][ValidateSet('sign-app','package','sign-setup','install')][string]$Phase)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+trap {
+    Write-Host "::error title=Windows test package::$Phase stopped at line $($_.InvocationInfo.ScriptLineNumber). See the job log."
+    exit 1
+}
+$app = Join-Path $PWD 'dist\SecurePass-Test.exe'
+$setup = Join-Path $PWD 'packages\SecurePass-1.2.2-dev-Windows-x64-Test-Setup.exe'
+$tools = Join-Path $env:RUNNER_TEMP 'azure-signing'
+$kit = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+$signTool = Get-ChildItem "$kit\10.*\x64\signtool.exe" | Sort-Object FullName -Descending |
+    Select-Object -First 1 -ExpandProperty FullName
+if (-not $signTool) { throw 'Windows SDK signing tools missing.' }
+
+function Assert-Publisher([string]$File) {
+    & $signTool verify /pa /all /tw $File
+    if ($LASTEXITCODE -ne 0) { throw 'Authenticode verification failed.' }
+    $s = Get-AuthenticodeSignature -LiteralPath $File
+    if ($s.Status -ne 'Valid' -or -not $s.TimeStamperCertificate) {
+        throw 'Valid signature and timestamp required.'
+    }
+    # Compare the subject name of the verified signer to the v1.2.0 publisher.
+    # Azure rotates leaf certificates, so a fixed thumbprint would expire.
+    $name = $s.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
+    $hash = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($name)))
+    if ($hash -ne '8a53ac968c12c11dee12acfe02f245857c2f05bd3c556ef005ab7a6f7f747fac') {
+        throw 'Unexpected publisher.'
+    }
+    $cert = $s.SignerCertificate.GetCertHashString([System.Security.Cryptography.HashAlgorithmName]::SHA256)
+    Write-Host "::notice title=Authenticode verified::$([IO.Path]::GetFileName($File)) publisher matches v1.2.0, timestamp present, certificate SHA256 $cert"
+}
+
+if ($Phase -in @('sign-app','sign-setup')) {
+    if (-not ($env:AZURE_CLIENT_ID -and $env:AZURE_CLIENT_SECRET -and $env:AZURE_TENANT_ID)) {
+        throw 'Azure signing credentials unavailable. No package will be uploaded.'
+    }
+    if ($Phase -eq 'sign-app') {
+        $url = 'https://api.nuget.org/v3-flatcontainer/microsoft.trusted.signing.client/1.0.95/microsoft.trusted.signing.client.1.0.95.nupkg'
+        $archive = "$tools.zip"
+        Invoke-WebRequest -Uri $url -OutFile $archive
+        if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '3bfcf1e0a3cb42af1692f0a8ed45c15de070c2de86f28a59b2795d904d8a920f') {
+            throw 'Unexpected signing client hash.'
+        }
+        Expand-Archive $archive -DestinationPath $tools
+        @{
+            Endpoint = 'https://eus.codesigning.azure.net/'
+            CodeSigningAccountName = 'mondragon-developer'
+            CertificateProfileName = 'securepass-signing'
+        } | ConvertTo-Json | Set-Content "$tools\metadata.json" -Encoding utf8NoBOM
+        $target = $app
+    } else {
+        $target = $setup
+    }
+    & $signTool sign /fd SHA256 /tr 'http://timestamp.acs.microsoft.com' /td SHA256 /d 'SecurePass 1.2.2-dev Test' /dlib "$tools\bin\x64\Azure.CodeSigning.Dlib.dll" /dmdf "$tools\metadata.json" $target
+    if ($LASTEXITCODE -ne 0) { throw 'Azure signing failed.' }
+    Assert-Publisher $target
+} elseif ($Phase -eq 'package') {
+    Assert-Publisher $app
+    $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+    if (-not (Test-Path $compiler)) { $compiler = (Get-Command iscc.exe).Source }
+    & $compiler /Qp 'installers\windows.iss'
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $setup)) { throw 'Setup build failed.' }
+} else {
+    Assert-Publisher $setup
+    $dest = Join-Path $env:RUNNER_TEMP 'SecurePass installed test'
+    $p = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',"/DIR=`"$dest`"" -Wait -PassThru
+    if ($p.ExitCode -ne 0) { throw "Setup exited with code $($p.ExitCode)" }
+    $installed = Join-Path $dest 'SecurePass-Test.exe'
+    Assert-Publisher $installed
+    if ((Get-FileHash $app).Hash -ne (Get-FileHash $installed).Hash) { throw 'Installed app differs from signed build.' }
+    "SP_BINARY=$installed" >> $env:GITHUB_ENV
+    "SP_INSTALLER=$setup" >> $env:GITHUB_ENV
+}
