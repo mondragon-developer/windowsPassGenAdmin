@@ -36,15 +36,19 @@ if ($Phase -in @('sign-app','sign-setup')) {
         throw 'Azure signing credentials unavailable. No package will be uploaded.'
     }
     if ($Phase -eq 'sign-app') {
-        $url = 'https://api.nuget.org/v3-flatcontainer/microsoft.trusted.signing.client/1.0.95/microsoft.trusted.signing.client.1.0.95.nupkg'
+        $url = 'https://api.nuget.org/v3-flatcontainer/microsoft.artifactsigning.client/1.0.151/microsoft.artifactsigning.client.1.0.151.nupkg'
         $archive = "$tools.zip"
         Invoke-WebRequest -Uri $url -OutFile $archive
-        if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '3bfcf1e0a3cb42af1692f0a8ed45c15de070c2de86f28a59b2795d904d8a920f') {
+        if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '35375a4bc4e1102da729fc3d8d9925f774c3baae6b8b7ff6398d948ca9ab0d8a') {
             throw 'Unexpected signing client hash.'
         }
         Expand-Archive $archive -DestinationPath $tools
         @{
-            Endpoint = 'https://eus.codesigning.azure.net/'
+            Endpoint = 'https://eus.codesigning.azure.net'
+            ExcludeCredentials = @('ManagedIdentityCredential', 'WorkloadIdentityCredential',
+                'SharedTokenCacheCredential', 'VisualStudioCredential', 'VisualStudioCodeCredential',
+                'AzureCliCredential', 'AzurePowerShellCredential', 'AzureDeveloperCliCredential',
+                'InteractiveBrowserCredential')
             CodeSigningAccountName = 'mondragon-developer'
             CertificateProfileName = 'securepass-signing'
         } | ConvertTo-Json | Set-Content "$tools\metadata.json" -Encoding utf8NoBOM
@@ -52,8 +56,15 @@ if ($Phase -in @('sign-app','sign-setup')) {
     } else {
         $target = $setup
     }
-    & $signTool sign /fd SHA256 /tr 'http://timestamp.acs.microsoft.com' /td SHA256 /d 'SecurePass 1.2.2-dev Test' /dlib "$tools\bin\x64\Azure.CodeSigning.Dlib.dll" /dmdf "$tools\metadata.json" $target
-    if ($LASTEXITCODE -ne 0) { throw 'Azure signing failed.' }
+    $report = & $signTool sign /v /fd SHA256 /tr 'http://timestamp.acs.microsoft.com' /td SHA256 /d 'SecurePass 1.2.2-dev Test' /dlib "$tools\bin\x64\Azure.CodeSigning.Dlib.dll" /dmdf "$tools\metadata.json" $target 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        # Keep diagnostics on an allowlist. Never print the raw Azure response.
+        $text = ($report | Out-String)
+        $pattern = '(?i)AADSTS[0-9]+|0x[0-9a-f]{8}|\b(400|401|403|404|409|429|500|502|503)\b|Forbidden|unauthorized|expired|not found|timeout|not authorized|certificate profile|identity validation|suspended|disabled|revoked|unavailable|environmentcredential|timestamp server|AccountNotFound|CertificateProfileNotFound|AuthenticationFailed|invalid_client|invalid_grant|authorizationfailed|quota|unsupported|could not load|access denied|bad request|invalid signature|service principal|network error|connection failed|ClientSecretCredential'
+        $codes = [regex]::Matches($text, $pattern) | ForEach-Object { $_.Value } | Select-Object -Unique
+        Write-Host "::error title=Azure Artifact Signing::SignTool failed. Diagnostic categories $($codes -join ', ')"
+        throw 'Azure signing failed.'
+    }
     Assert-Publisher $target
 } elseif ($Phase -eq 'package') {
     Assert-Publisher $app
