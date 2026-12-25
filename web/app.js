@@ -49,15 +49,13 @@ document.addEventListener('DOMContentLoaded', function() {
   initPinFlow();
   setupEventListeners();
   setupPasswordViewer();
-  checkForUpdates();
   displayAppVersion();
 });
 
 // ====== VERSION DISPLAY ======
 async function displayAppVersion() {
   try {
-    const response = await fetch(`${API}/version`);
-    const data = await response.json();
+    const data = await api(`${API}/version`);
     const versionEl = document.getElementById('appVersion');
     if (versionEl && data.version) {
       versionEl.textContent = `v${data.version}`;
@@ -67,161 +65,100 @@ async function displayAppVersion() {
   }
 }
 
-// ====== UPDATE CHECKER ======
-async function checkForUpdates() {
-  try {
-    const response = await fetch(`${API}/check-update`);
-    const data = await response.json();
+// A tab owns one memory-only session. Never persist the token or put it in a URL.
+let sessionToken = '';
+let setupToken = new URLSearchParams(location.hash.slice(1)).get('setup');
+if (location.hash) history.replaceState(null, '', location.pathname);
+let firstRun = false;
+let upgrading = false;
+let generation = 0;
+let lastActivity = 0;
+let lockDeadline = 0;
+let absoluteDeadline = 0;
+let confirmEdit = false;
 
-    if (data.ok && data.update_available) {
-      showUpdateBanner(data);
-    }
-  } catch (error) {
-    // Silently fail - update check is not critical
-    console.log('Update check skipped:', error.message);
+async function api(url, options = {}) {
+  const epoch = generation;
+  const headers = { 'X-SecurePass': '1', ...options.headers };
+  if (sessionToken) headers['X-Session'] = sessionToken;
+  if (setupToken && url === API + '/pin/set') headers['X-Setup'] = setupToken;
+  if (options.method === 'POST') {
+    headers['Content-Type'] = 'application/json';
+    options.body ??= '{}';
   }
-}
-
-function showUpdateBanner(data) {
-  const banner = document.getElementById('updateBanner');
-  const message = document.getElementById('updateMessage');
-  const link = document.getElementById('updateLink');
-  const dismissBtn = document.getElementById('dismissUpdate');
-  const updateNowBtn = document.getElementById('updateNowBtn');
-
-  // Check if user dismissed this version
-  const dismissedVersion = localStorage.getItem('dismissedUpdateVersion');
-  if (dismissedVersion === data.latest_version) {
-    return;
-  }
-
-  message.textContent = `New version available: v${data.latest_version} (you have v${data.current_version})`;
-  link.href = data.release_url;
-  banner.style.display = 'flex';
-
-  dismissBtn.addEventListener('click', () => {
-    banner.style.display = 'none';
-    localStorage.setItem('dismissedUpdateVersion', data.latest_version);
+  const response = await fetch(url, {
+    ...options, headers, credentials: 'omit', redirect: 'error', mode: 'same-origin'
   });
-
-  updateNowBtn.addEventListener('click', () => {
-    startAutoUpdate();
-  });
+  const data = await response.json();
+  if (epoch !== generation) throw new Error('Session changed');
+  if (response.status === 401) {
+    lockApp();
+    throw new Error('Session expired');
+  }
+  return data;
 }
 
-async function startAutoUpdate() {
-  const updateModal = document.getElementById('updateModal');
-  const updateStatus = document.getElementById('updateStatus');
-  const updateProgressBar = document.getElementById('updateProgressBar');
-  const updateError = document.getElementById('updateError');
+function post(route, body = {}) {
+  return api(API + route, { method: 'POST', body: JSON.stringify(body) });
+}
 
-  // Show modal
-  updateModal.classList.add('active');
-  updateError.style.display = 'none';
-  updateProgressBar.style.width = '10%';
-
+async function initPinFlow() {
   try {
-    // Step 1: Download update
-    updateStatus.textContent = 'Downloading update... This may take a minute.';
-    updateProgressBar.style.width = '30%';
-
-    const downloadResponse = await fetch(`${API}/download-update`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' }
-    });
-
-    const downloadData = await downloadResponse.json();
-
-    if (!downloadData.ok) {
-      throw new Error(downloadData.error || 'Download failed');
-    }
-
-    updateProgressBar.style.width = '70%';
-    updateStatus.textContent = 'Installing update...';
-
-    // Step 2: Run updater
-    const runResponse = await fetch(`${API}/run-updater`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ updater_script: downloadData.updater_script })
-    });
-
-    const runData = await runResponse.json();
-
-    if (!runData.ok) {
-      throw new Error(runData.error || 'Update failed');
-    }
-
-    updateProgressBar.style.width = '100%';
-    updateStatus.textContent = 'Update complete! App will restart...';
-
-    // App will close automatically
-
-  } catch (error) {
-    updateError.textContent = `Update failed: ${error.message}. Please use Manual Download instead.`;
-    updateError.style.display = 'block';
-    updateProgressBar.style.width = '0%';
-    updateStatus.textContent = 'Update failed';
-
-    // Close modal after 5 seconds
-    setTimeout(() => {
-      updateModal.classList.remove('active');
-    }, 5000);
+    const data = await api(API + '/pin/status');
+    if (typeof data.has_pin !== 'boolean') throw new Error();
+    firstRun = !data.has_pin;
+    document.getElementById('setupRepeat').hidden = !firstRun;
+    pinInput.autocomplete = firstRun ? 'new-password' : 'current-password';
+    pinMessage.textContent = firstRun
+      ? 'Create a unique master passphrase of 15–256 characters. Keep it safe. There is no reset.'
+      : 'Enter your master passphrase or previous PIN.';
+    pinSubmit.textContent = firstRun ? 'Create vault' : 'Unlock';
+    pinSubmit.disabled = false;
+    pinInput.focus();
+  } catch {
+    showPinError('Profile unavailable. Check local storage and restart.');
   }
 }
 
-// ====== PIN FLOW ======
-function initPinFlow() {
-  fetch(`${API}/pin/status`)
-    .then(r => r.json())
-    .then(data => {
-      if (data.has_pin) {
-        pinMessage.textContent = 'Enter your PIN or passphrase to unlock the app.';
-      } else {
-        pinMessage.textContent = 'First time? Set a PIN or passphrase (4+ characters) to unlock the app.';
-      }
-      pinModal.classList.add('active');
-      pinInput.focus();
-    });
+for (const field of [pinInput, document.getElementById('setupRepeat')]) {
+  field.addEventListener('keydown', e => {
+    if (e.key === 'Enter') pinSubmit.click();
+  });
 }
-
-// Submit the unlock field on Enter for keyboard users
-pinInput.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') pinSubmit.click();
-});
 
 pinSubmit.addEventListener('click', async () => {
-  const pinValue = pinInput.value;
-  if (pinValue.length < 4) {
-    showPinError('Enter at least 4 characters');
+  if (pinSubmit.disabled || pinVerified) return;
+  const pin = pinInput.value;
+  const repeat = document.getElementById('setupRepeat');
+  if (!pin || (firstRun && pin !== repeat.value)) {
+    showPinError('Enter a passphrase and check that both fields match.');
     return;
   }
-
+  pinSubmit.disabled = true;
   try {
-    const response = await fetch(`${API}/pin/verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pin: pinValue })
-    });
-    const data = await response.json();
-
-    if (data.ok) {
-      onUnlocked('✓ PIN verified! Passwords will be encrypted.');
-    } else if (data.is_new) {
-      // Setting PIN for first time
-      await fetch(`${API}/pin/set`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin: pinValue })
-      });
-      onUnlocked('✓ PIN set! Your passwords will be encrypted with this PIN.');
+    const data = await post(firstRun ? '/pin/set' : '/pin/verify', { pin });
+    if (data.ok && data.token) {
+      sessionToken = data.token;
+      setupToken = null;
+      repeat.value = '';
+      repeat.hidden = true;
+      firstRun = false;
+      pinSubmit.textContent = 'Unlock';
+      pinInput.autocomplete = 'current-password';
+      onUnlocked('Vault unlocked.');
+    } else if (data.upgrade) {
+      pinInput.value = '';
+      showChange(true);
     } else {
-      showPinError('Wrong PIN');
+      showPinError(data.error || 'Unlock failed.');
     }
-  } catch (error) {
-    showPinError('Error verifying PIN');
+  } catch {
+    showPinError('Unlock failed. Check your local profile.');
+  } finally {
+    pinSubmit.disabled = false;
   }
 });
+
 
 function showPinError(msg) {
   pinError.textContent = msg;
@@ -231,7 +168,10 @@ function showPinError(msg) {
 // Run after a successful unlock (startup or post-lock). Sensitive views start
 // hidden every time, and the inactivity timer begins counting down.
 function onUnlocked(msg) {
+  document.querySelectorAll('main, header').forEach(section => { section.inert = false; });
   pinVerified = true;
+  absoluteDeadline = Date.now() + 15 * 60 * 1000;
+  lockDeadline = Date.now() + IDLE_MS;
   sensitiveRevealed = false;
   pinInput.value = '';
   pinError.style.display = 'none';
@@ -245,11 +185,12 @@ function onUnlocked(msg) {
 
 // Prompt for the PIN and resolve true once it verifies. Reused for revealing
 // the location/passwords and for confirming an edit. Returns false on cancel.
-function requestPin(message) {
+function requestPin(message, edit = false) {
+  confirmEdit = edit;
   return new Promise((resolve) => {
     confirmPinResolver = resolve;
     document.getElementById('confirmPinMessage').textContent =
-      message || 'Enter your PIN to continue.';
+      message || 'Enter your passphrase to continue.';
     document.getElementById('confirmPinError').style.display = 'none';
     const input = document.getElementById('confirmPinInput');
     input.value = '';
@@ -276,8 +217,8 @@ function showConfirmPinError(msg) {
 // the next lock. The 30s idle timer re-arms while a reveal is in progress.
 async function ensureRevealed() {
   if (sensitiveRevealed) return true;
-  const ok = await requestPin('Enter your PIN to view this.');
-  if (ok) {
+  const ok = await requestPin('Enter your passphrase to view this.');
+  if (ok && pinVerified) {
     sensitiveRevealed = true;
     resetIdleTimer();
   }
@@ -297,11 +238,14 @@ function hideSensitiveUI() {
   if (toggleBlurBtn) toggleBlurBtn.textContent = '👁️ Show';
 
   const list = document.getElementById('passwordsList');
-  if (list) list.innerHTML = '<p class="no-passwords">Locked — reveal with PIN to view entries.</p>';
+  if (list) list.innerHTML = '<p class="no-passwords">Confirm your passphrase to view entries.</p>';
   const count = document.getElementById('passwordCount');
   if (count) count.textContent = '0 entries';
   const openedFilePathDiv = document.getElementById('openedFilePath');
-  if (openedFilePathDiv) openedFilePathDiv.style.display = 'none';
+  if (openedFilePathDiv) {
+    openedFilePathDiv.style.display = 'none';
+    openedFilePathDiv.textContent = '';
+  }
   currentViewPath = null;
 }
 
@@ -315,33 +259,53 @@ function closeAllModals() {
 }
 
 // Lock the whole app: drop the in-memory PIN, hide everything, re-prompt.
-async function lockApp() {
-  if (idleTimer) {
-    clearTimeout(idleTimer);
-    idleTimer = null;
-  }
+function lockApp() {
+  clearTimeout(idleTimer);
+  const token = sessionToken;
+  sessionToken = '';
+  generation++;
+  document.querySelectorAll('main, header').forEach(section => { section.inert = true; });
   pinVerified = false;
   sensitiveRevealed = false;
+  editingIndex = null;
   hideSensitiveUI();
   closeAllModals();
-  try {
-    await fetch(`${API}/pin/lock`, { method: 'POST' });
-  } catch (error) {
-    // Even if the server call fails, the UI is locked client-side
+  resetPathValidation();
+  document.querySelectorAll('input[type="text"], input[type="password"], textarea')
+    .forEach(field => { field.value = ''; });
+  for (const id of ['openedFilePath', 'message', 'foldersToCreate', 'pathValidMsg',
+    'pathWarnMsg', 'pathErrorMsg', 'changePathError', 'changePinError', 'editError']) {
+    document.getElementById(id).textContent = '';
   }
-  pinInput.value = '';
+  generated.readOnly = true;
   pinError.style.display = 'none';
-  pinMessage.textContent = 'Locked due to inactivity. Enter your PIN to unlock.';
+  pinMessage.textContent = 'Locked. Enter your master passphrase.';
   pinModal.classList.add('active');
   pinInput.focus();
+  if (token) {
+    fetch(API + '/pin/lock', {
+      method: 'POST', keepalive: true, redirect: 'error', credentials: 'omit',
+      headers: { 'X-SecurePass': '1', 'X-Session': token, 'Content-Type': 'application/json' },
+      body: '{}'
+    }).catch(() => {}); // The server also expires abandoned sessions.
+  }
 }
 
-// Restart the inactivity countdown; no-op while the app is locked.
-function resetIdleTimer() {
+function resetIdleTimer(event) {
   if (!pinVerified) return;
-  if (idleTimer) clearTimeout(idleTimer);
-  idleTimer = setTimeout(lockApp, IDLE_MS);
+  if (Date.now() >= lockDeadline) return lockApp();
+  clearTimeout(idleTimer);
+  lockDeadline = Math.min(Date.now() + IDLE_MS, absoluteDeadline);
+  idleTimer = setTimeout(lockApp, Math.max(0, lockDeadline - Date.now()));
+  if (event?.isTrusted && Date.now() - lastActivity > 3000) {
+    lastActivity = Date.now();
+    const epoch = generation;
+    post('/activity').catch(() => {
+      if (epoch === generation) lockApp();
+    });
+  }
 }
+
 
 // ====== MAIN APP ======
 function setupEventListeners() {
@@ -356,8 +320,13 @@ function setupEventListeners() {
   togglePathBtn.addEventListener('click', togglePath);
   changePathBtn.addEventListener('click', openPathModal);
 
-  changePinBtn.addEventListener('click', () => changePinModal.classList.add('active'));
-  document.getElementById('closePinModal').addEventListener('click', () => changePinModal.classList.remove('active'));
+  changePinBtn.addEventListener('click', () => showChange(false));
+  document.getElementById('lockBtn').addEventListener('click', lockApp);
+  document.addEventListener('visibilitychange', () => {
+    if (pinVerified && Date.now() >= lockDeadline) lockApp();
+  });
+  window.addEventListener('pagehide', () => { if (pinVerified) lockApp(); });
+  document.getElementById('closePinModal').addEventListener('click', closeChange);
   document.getElementById('closePathModal').addEventListener('click', closePathModal);
 
   document.getElementById('changePinSubmit').addEventListener('click', changePin);
@@ -370,8 +339,6 @@ function setupEventListeners() {
   // Browse button - calls backend API for native folder dialog
   document.getElementById('browsePathBtn').addEventListener('click', browseForFolder);
 
-  // Setup path preset buttons
-  setupPathPresetButtons();
 
   themeSelect.addEventListener('change', (e) => {
     const app = document.getElementById('app');
@@ -381,7 +348,7 @@ function setupEventListeners() {
   });
 
   // Load saved theme
-  const savedTheme = localStorage.getItem('theme') || 'neon';
+  const savedTheme = localStorage.getItem('theme') === 'classic' ? 'classic' : 'neon';
   themeSelect.value = savedTheme;
   document.getElementById('app').classList.add(savedTheme + '-theme');
 
@@ -394,9 +361,7 @@ function setupEventListeners() {
 
   // Edit entry modal
   document.getElementById('editSubmit').addEventListener('click', submitEdit);
-  document.getElementById('editCancel').addEventListener('click', () => {
-    document.getElementById('editEntryModal').classList.remove('active');
-  });
+  document.getElementById('editCancel').addEventListener('click', closeEdit);
   document.getElementById('editPwToggle').addEventListener('click', toggleEditPassword);
 
   // Reset the inactivity timer on any user activity
@@ -407,24 +372,14 @@ function setupEventListeners() {
 
 async function submitConfirmPin() {
   const pin = document.getElementById('confirmPinInput').value;
-  if (pin.length < 4) {
-    showConfirmPinError('Enter at least 4 characters');
-    return;
-  }
+  const pending = confirmPinResolver;
   try {
-    const response = await fetch(`${API}/pin/verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pin })
-    });
-    const data = await response.json();
-    if (data.ok) {
-      finishConfirmPin(true);
-    } else {
-      showConfirmPinError('Wrong PIN');
-    }
+    const data = await post('/pin/confirm', { pin, edit: confirmEdit });
+    if (pending !== confirmPinResolver) return;
+    if (data.ok) finishConfirmPin(true);
+    else showConfirmPinError(data.error || 'Incorrect passphrase.');
   } catch (error) {
-    showConfirmPinError('Error verifying PIN');
+    showConfirmPinError('Error confirming passphrase');
   }
 }
 
@@ -438,6 +393,13 @@ function toggleEditPassword() {
     input.type = 'password';
     toggle.textContent = '👁️ Show';
   }
+}
+
+function closeEdit() {
+  const modal = document.getElementById('editEntryModal');
+  modal.classList.remove('active');
+  modal.querySelectorAll('input').forEach(field => { field.value = ''; });
+  editingIndex = null;
 }
 
 function openEditModal(index, site, username, password) {
@@ -470,21 +432,20 @@ async function submitEdit() {
   }
 
   // Re-confirm the PIN before committing a change to the file
-  if (!(await requestPin('Enter your PIN to save changes.'))) return;
+  if (!(await requestPin('Confirm your passphrase to save changes.', true))) return;
 
   try {
     const body = { index: editingIndex, site, username, password };
     if (currentViewPath) body.path = currentViewPath;
 
-    const response = await fetch(`${API}/passwords/update`, {
+    const data = await api(`${API}/passwords/update`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     });
-    const data = await response.json();
 
     if (data.ok) {
-      document.getElementById('editEntryModal').classList.remove('active');
+      closeEdit();
       showMessage('✓ Entry updated');
       // Refresh whichever list is in view
       if (currentViewPath) {
@@ -505,7 +466,7 @@ async function submitEdit() {
 // review it before saving. If clipboard access is blocked, they paste/type.
 async function pasteCustomPassword() {
   if (!pinVerified) {
-    showMessage('❌ Please verify PIN first');
+    showMessage('❌ Unlock the vault first');
     return;
   }
 
@@ -514,7 +475,9 @@ async function pasteCustomPassword() {
   generated.focus();
 
   try {
+    const epoch = generation;
     const text = await navigator.clipboard.readText();
+    if (epoch !== generation) return;
     if (text) {
       generated.value = text;
       showMessage('✓ Pasted custom password — review, then Save');
@@ -528,7 +491,7 @@ async function pasteCustomPassword() {
 
 async function generatePassword() {
   if (!pinVerified) {
-    showMessage('❌ Please verify PIN first');
+    showMessage('❌ Unlock the vault first');
     return;
   }
 
@@ -545,7 +508,7 @@ async function generatePassword() {
   }
 
   try {
-    const response = await fetch(`${API}/generate`, {
+    const data = await api(`${API}/generate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -556,7 +519,6 @@ async function generatePassword() {
         symbols
       })
     });
-    const data = await response.json();
 
     if (data.error) {
       showMessage(`❌ ${data.error}`);
@@ -587,7 +549,7 @@ async function copyPassword() {
 
 async function savePassword() {
   if (!pinVerified) {
-    showMessage('❌ Please verify PIN first');
+    showMessage('❌ Unlock the vault first');
     return;
   }
 
@@ -597,7 +559,7 @@ async function savePassword() {
   }
 
   try {
-    const response = await fetch(`${API}/save`, {
+    const data = await api(`${API}/save`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -606,7 +568,6 @@ async function savePassword() {
         password: generated.value
       })
     });
-    const data = await response.json();
 
     if (data.ok) {
       saveCount++;
@@ -624,8 +585,7 @@ async function savePassword() {
 
 async function updatePathDisplay() {
   try {
-    const response = await fetch(`${API}/path`);
-    const data = await response.json();
+    const data = await api(`${API}/path`);
     // GET /api/path returns {path} when unlocked, otherwise an error payload
     pathDisplay.textContent = data.path || '•••••••• (hidden)';
   } catch (error) {
@@ -644,6 +604,7 @@ async function togglePath() {
   // Revealing the location requires the PIN
   if (!(await ensureRevealed())) return;
   await updatePathDisplay();
+  if (!pinVerified) return;
   pathShown = true;
   togglePathBtn.textContent = '🙈 Hide Location';
 }
@@ -652,10 +613,9 @@ async function openPathModal() {
   // Changing the location reveals it, so gate it behind the PIN too
   if (!(await ensureRevealed())) return;
   await updatePathDisplay();
+  if (!pinVerified) return;
   pathShown = true;
   togglePathBtn.textContent = '🙈 Hide Location';
-  // Rebuild presets now that the real home directory is visible
-  setupPathPresetButtons();
   changePathModal.classList.add('active');
   resetPathValidation();
   document.getElementById('newPath').value = '';
@@ -686,19 +646,13 @@ async function validatePath() {
   }
 
   try {
-    const response = await fetch(`${API}/path/validate`, {
+    const data = await api(`${API}/path/validate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ path: newPath })
     });
 
-    if (!response.ok) {
-      showPathError('Server error validating path');
-      return;
-    }
 
-    const data = await response.json();
-    console.log('Validation result:', data);
     pendingPathValidation = data;
 
     document.getElementById('pathValidation').style.display = 'block';
@@ -748,7 +702,7 @@ async function changePath() {
   }
 
   // If not validated yet, validate first
-  if (!pendingPathValidation) {
+  if (!pendingPathValidation?.valid) {
     await validatePath();
     if (!pendingPathValidation || !pendingPathValidation.valid) {
       return;
@@ -766,7 +720,7 @@ async function changePath() {
   }
 
   try {
-    const response = await fetch(`${API}/path`, {
+    const data = await api(`${API}/path`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -774,10 +728,10 @@ async function changePath() {
         create_dirs: needsConfirmation
       })
     });
-    const data = await response.json();
 
     if (data.ok) {
       closePathModal();
+      hideSensitiveUI();
       // Directly update the display with the returned path (already revealed)
       pathDisplay.textContent = data.path;
       pathShown = true;
@@ -796,37 +750,52 @@ function showPathError(msg) {
   document.getElementById('changePathError').style.display = 'inline';
 }
 
-async function changePin() {
-  const newPinInput = document.getElementById('newPinInput');
-  const newPin = newPinInput.value;
+function showChange(upgrade) {
+  upgrading = upgrade;
+  if (upgrade) pinModal.classList.remove('active');
+  document.getElementById('changeInfo').textContent = (upgrade
+    ? 'Upgrade required. Back up settings and the active vault first. This converts older records, including any plaintext. '
+    : 'This changes only the active vault. Keep the old phrase for other files. ') +
+    'Use a unique new passphrase of 15–256 characters.';
+  document.getElementById('changePinError').textContent = '';
+  changePinModal.classList.add('active');
+  document.getElementById('currentPinInput').focus();
+}
 
-  if (newPin.length < 4) {
-    document.getElementById('changePinError').textContent = 'Enter at least 4 characters';
-    document.getElementById('changePinError').style.display = 'inline';
+function closeChange() {
+  changePinModal.classList.remove('active');
+  changePinModal.querySelectorAll('input').forEach(field => { field.value = ''; });
+  if (upgrading) pinModal.classList.add('active');
+  upgrading = false;
+}
+
+async function changePin() {
+  const pin = document.getElementById('newPinInput').value;
+  const current = document.getElementById('currentPinInput').value;
+  const button = document.getElementById('changePinSubmit');
+  const error = document.getElementById('changePinError');
+  error.style.display = 'block';
+  if (pin !== document.getElementById('repeatPinInput').value) {
+    error.textContent = 'New passphrases do not match.';
     return;
   }
-
+  button.disabled = true;
   try {
-    const response = await fetch(`${API}/pin/set`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pin: newPin })
-    });
-    const data = await response.json();
-
-    if (data.ok) {
-      changePinModal.classList.remove('active');
-      newPinInput.value = '';
-      showMessage('✓ PIN changed! New passwords will use this PIN.');
-    } else {
-      document.getElementById('changePinError').textContent = data.error || 'Error changing PIN';
-      document.getElementById('changePinError').style.display = 'inline';
+    const data = await post('/pin/change', { current, pin, upgrade: upgrading });
+    if (!data.ok) {
+      error.textContent = data.error || 'Change failed.';
+      return;
     }
-  } catch (error) {
-    document.getElementById('changePinError').textContent = 'Error changing PIN';
-    document.getElementById('changePinError').style.display = 'inline';
+    closeChange();
+    lockApp();
+    pinMessage.textContent = 'Active vault updated. Unlock with your new passphrase.';
+  } catch {
+    error.textContent = 'Check your local profile before retrying.';
+  } finally {
+    button.disabled = false;
   }
 }
+
 
 function showMessage(msg) {
   message.textContent = msg;
@@ -836,62 +805,15 @@ function showMessage(msg) {
   }, 4000);
 }
 
-function setupPathPresetButtons() {
-  const container = document.getElementById('quickLocationBtns');
-  const newPathInput = document.getElementById('newPath');
-
-  // Get user's home directory from current path (we'll detect from the server's default)
-  // Create buttons with placeholder paths that will work cross-platform
-  const userHome = detectUserHome();
-
-  const presets = [
-    { label: '📄 Documents (Default)', path: userHome + '\\Documents\\passwords.txt' },
-    { label: '🖥️ Desktop', path: userHome + '\\Desktop\\passwords.txt' },
-    { label: '📁 Home Folder', path: userHome + '\\passwords.txt' }
-  ];
-
-  container.innerHTML = '';
-  presets.forEach(preset => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'example-btn';
-    btn.setAttribute('data-path', preset.path);
-    btn.textContent = preset.label;
-    btn.addEventListener('click', function(e) {
-      e.preventDefault();
-      newPathInput.value = preset.path;
-      newPathInput.focus();
-      resetPathValidation();
-      validatePath();
-    });
-    container.appendChild(btn);
-  });
-}
-
-function detectUserHome() {
-  // Try to detect user home from the current path display or use environment hints
-  // For Windows, use a common pattern
-  const pathDisplay = document.getElementById('pathDisplay');
-  if (pathDisplay && pathDisplay.textContent) {
-    const match = pathDisplay.textContent.match(/^([A-Z]:\\Users\\[^\\]+)/i);
-    if (match) {
-      return match[1];
-    }
-  }
-  // Fallback: use C:\Users\%USERNAME% pattern (will be resolved by backend)
-  return 'C:\\Users\\' + (window.navigator.userAgent.includes('Windows') ? '%USERPROFILE%' : 'User');
-}
-
 async function browseForFolder() {
   try {
     showMessage('📂 Opening folder browser...');
 
-    const response = await fetch(`${API}/path/browse`, {
+    const data = await api(`${API}/path/browse`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' }
     });
 
-    const data = await response.json();
 
     if (data.ok) {
       document.getElementById('newPath').value = data.path;
@@ -918,19 +840,19 @@ function setupPasswordViewer() {
   const toggleBlurBtn = document.getElementById('toggleBlur');
   const loadPasswordsBtn = document.getElementById('loadPasswords');
   const openFileBtn = document.getElementById('openFileBtn');
-  const passwordsContainer = document.getElementById('passwordsContainer');
+
 
   toggleBlurBtn.addEventListener('click', async () => {
     if (passwordsBlurred) {
-      // Unblurring exposes saved passwords, so require the PIN first
-      if (!(await ensureRevealed())) return;
-      passwordsContainer.classList.remove('blurred');
-      passwordsBlurred = false;
-      toggleBlurBtn.textContent = '🙈 Hide';
+      if (await ensureRevealed()) await loadPasswords();
     } else {
-      passwordsContainer.classList.add('blurred');
-      passwordsBlurred = true;
-      toggleBlurBtn.textContent = '👁️ Show';
+      sensitiveRevealed = false;
+      hideSensitiveUI();
+      try {
+        await post('/pin/hide');
+      } catch {
+        lockApp();
+      }
     }
   });
 
@@ -946,16 +868,16 @@ function setupPasswordViewer() {
 
 async function loadPasswords() {
   if (!pinVerified) {
-    showMessage('❌ Please verify PIN first');
+    showMessage('❌ Unlock the vault first');
     return;
   }
 
   try {
-    const response = await fetch(`${API}/passwords`);
-    const data = await response.json();
+    const data = await api(`${API}/passwords`);
 
-    if (data.ok) {
-      currentViewPath = null;  // viewing the default store
+    if (data.ok && sensitiveRevealed) {
+      currentViewPath = null;
+      document.getElementById('openedFilePath').textContent = '';
       revealPasswordsContainer();
       displayPasswords(data.entries);
       document.getElementById('passwordCount').textContent = `${data.count} entries`;
@@ -970,65 +892,31 @@ async function loadPasswords() {
 }
 
 function displayPasswords(entries) {
-  const passwordsList = document.getElementById('passwordsList');
-  passwordsList.innerHTML = '';
-
-  if (!entries || entries.length === 0) {
-    passwordsList.innerHTML = '<p class="no-passwords">No passwords saved yet</p>';
-    return;
+  const list = document.getElementById('passwordsList');
+  list.replaceChildren();
+  function add(parent, tag, className, text = '') {
+    const node = document.createElement(tag);
+    node.className = className;
+    node.textContent = text;
+    parent.appendChild(node);
+    return node;
   }
 
+  if (!entries.length) add(list, 'p', 'no-passwords', 'No passwords saved yet');
   entries.forEach((entry, index) => {
-    const entryDiv = document.createElement('div');
-    entryDiv.className = 'password-entry';
-
-    // Parse the entry format: "SITE NAME: xxx, USER NAME: xxx, PASSWORD: xxx"
-    const parsed = parsePasswordEntry(entry);
-
-    if (parsed.error) {
-      // Decryption error or invalid format
-      entryDiv.innerHTML = `
-        <div class="password-entry-header">
-          <span class="password-site decrypt-error">${escapeHtml(entry)}</span>
-        </div>
-      `;
-    } else {
-      // Every value is HTML-escaped so special chars (< > " & ') render as text
-      // instead of breaking the markup. The copy/edit values ride in data-
-      // attributes (read back via dataset, which auto-decodes the entities) so we
-      // never have to smuggle quotes through an inline handler.
-      entryDiv.innerHTML = `
-        <div class="password-entry-header">
-          <span class="password-site">${escapeHtml(parsed.site)}</span>
-          <button class="edit-btn" data-index="${index}" data-site="${escapeHtml(parsed.site)}" data-username="${escapeHtml(parsed.username)}" data-pw="${escapeHtml(parsed.password)}">✏️ Edit</button>
-        </div>
-        <div class="password-row">
-          <span class="password-label">User:</span>
-          <span class="password-value">${escapeHtml(parsed.username)}</span>
-          <button class="copy-btn" data-copy="${escapeHtml(parsed.username)}" data-label="Username">📋</button>
-        </div>
-        <div class="password-row">
-          <span class="password-label">Pass:</span>
-          <span class="password-value">${escapeHtml(parsed.password)}</span>
-          <button class="copy-btn" data-copy="${escapeHtml(parsed.password)}" data-label="Password">📋</button>
-        </div>
-      `;
+    const { site, username, password } = JSON.parse(entry);
+    const card = add(list, 'div', 'password-entry');
+    const header = add(card, 'div', 'password-entry-header');
+    add(header, 'span', 'password-site', site);
+    add(header, 'button', 'edit-btn', '✏️ Edit').addEventListener('click',
+      () => openEditModal(index, site, username, password));
+    for (const [label, value] of [['User', username], ['Pass', password]]) {
+      const row = add(card, 'div', 'password-row');
+      add(row, 'span', 'password-label', label + ':');
+      add(row, 'span', 'password-value', value);
+      add(row, 'button', 'copy-btn', '📋').addEventListener('click',
+        () => copyToClipboard(value, label));
     }
-
-    passwordsList.appendChild(entryDiv);
-  });
-
-  // Wire copy buttons after building the list — dataset.copy returns the original
-  // text with entities decoded, so the clipboard gets the exact password.
-  passwordsList.querySelectorAll('.copy-btn').forEach((btn) => {
-    btn.addEventListener('click', () => copyToClipboard(btn.dataset.copy, btn.dataset.label));
-  });
-
-  // Wire edit buttons — dataset values are the decoded originals to prefill the form.
-  passwordsList.querySelectorAll('.edit-btn').forEach((btn) => {
-    btn.addEventListener('click', () => openEditModal(
-      parseInt(btn.dataset.index, 10), btn.dataset.site, btn.dataset.username, btn.dataset.pw
-    ));
   });
 }
 
@@ -1038,62 +926,6 @@ function revealPasswordsContainer() {
   passwordsBlurred = false;
   const toggleBlurBtn = document.getElementById('toggleBlur');
   if (toggleBlurBtn) toggleBlurBtn.textContent = '🙈 Hide';
-}
-
-function parsePasswordEntry(entry) {
-  const trimmed = entry.trim();
-
-  // Status messages from the backend (decrypt failures, "PIN required", legacy
-  // file notices) all arrive wrapped in brackets. A real entry never is, so a
-  // whole-string bracket match reliably flags every status line as an error.
-  if (/^\[.*\]$/.test(trimmed)) {
-    return { error: true };
-  }
-
-  // New format: one JSON object per entry. Fields keep commas/quotes intact.
-  if (trimmed.startsWith('{')) {
-    try {
-      const obj = JSON.parse(trimmed);
-      if (obj && obj.site != null && obj.username != null && obj.password != null) {
-        return {
-          site: String(obj.site),
-          username: String(obj.username),
-          password: String(obj.password),
-          error: false
-        };
-      }
-    } catch (e) {
-      // Not valid JSON — drop through to the legacy text parser below.
-    }
-  }
-
-  // Legacy format: "SITE NAME: xxx, USER NAME: xxx, PASSWORD: xxx"
-  const siteMatch = entry.match(/SITE NAME:\s*([^,]+)/i);
-  const userMatch = entry.match(/USER NAME:\s*([^,]+)/i);
-  const passMatch = entry.match(/PASSWORD:\s*(.+)$/i);
-
-  if (siteMatch && userMatch && passMatch) {
-    return {
-      site: siteMatch[1].trim(),
-      username: userMatch[1].trim(),
-      password: passMatch[1].trim(),
-      error: false
-    };
-  }
-
-  // If parsing failed, return as error
-  return { error: true };
-}
-
-// HTML-escape a value before it goes into innerHTML or an attribute. & must be
-// replaced first, otherwise it would double-encode the entities added afterwards.
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }
 
 async function copyToClipboard(text, label) {
@@ -1108,7 +940,7 @@ async function copyToClipboard(text, label) {
 // ====== OPEN FILE FROM ANYWHERE ======
 async function openPasswordFile() {
   if (!pinVerified) {
-    showMessage('❌ Please verify PIN first');
+    showMessage('❌ Unlock the vault first');
     return;
   }
 
@@ -1116,11 +948,10 @@ async function openPasswordFile() {
     showMessage('📂 Opening file browser...');
 
     // First, browse for a file
-    const browseResponse = await fetch(`${API}/file/browse`, {
+    const browseData = await api(`${API}/file/browse`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' }
     });
-    const browseData = await browseResponse.json();
 
     if (!browseData.ok) {
       if (browseData.error === 'No file selected') {
@@ -1141,14 +972,13 @@ async function openPasswordFile() {
 
 // Read a specific file and render it, tracking it as the current edit target.
 async function readAndDisplayFile(path) {
-  const readResponse = await fetch(`${API}/file/read`, {
+  const readData = await api(`${API}/file/read`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ path })
   });
-  const readData = await readResponse.json();
 
-  if (readData.ok) {
+  if (readData.ok && sensitiveRevealed) {
     currentViewPath = readData.path;  // edits target this file, not the default store
     revealPasswordsContainer();
     displayPasswords(readData.entries);
@@ -1157,7 +987,7 @@ async function readAndDisplayFile(path) {
     // Show the opened file path (escaped — paths can contain HTML metacharacters)
     const openedFilePathDiv = document.getElementById('openedFilePath');
     openedFilePathDiv.style.display = 'block';
-    openedFilePathDiv.innerHTML = `<strong>📂 Viewing:</strong> ${escapeHtml(shortenPath(readData.path))}`;
+    openedFilePathDiv.textContent = `📂 Viewing: ${shortenPath(readData.path)}`;
 
     showMessage(`✓ Opened: ${readData.count} password(s) from file`);
   } else {

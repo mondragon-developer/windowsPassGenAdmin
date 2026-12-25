@@ -1,0 +1,30 @@
+name: SecurePass migration and recovery
+
+on:
+  push:
+    branches: ['test/securepass-migration-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  migration:
+    name: Migration and recovery on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test migration, interrupted writes, restoration and packaged restarts
+        run: python tests/run_native.py

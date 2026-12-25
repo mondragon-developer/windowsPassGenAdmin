@@ -55,3 +55,8 @@ Temp/
 
 # Internal documentation
 FEATURES.md
+.env.lock
+*.vault
+*.txt.enc
+~\\passwords.txt
+.securepass-*
