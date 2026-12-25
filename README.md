@@ -1,346 +1,95 @@
-<p align="center">
-  <img src="web/icon.png" alt="SecurePass" width="140">
-</p>
+<p align="center"><img src="web/icon.png" alt="SecurePass" width="140"></p>
 
-<h1 align="center">SecurePass</h1>
-<p align="center"><strong>Offline Password Generator & Manager</strong></p>
+# SecurePass · 1.2.1-dev
 
-<p align="center">
-  <img src="https://img.shields.io/badge/version-1.2.0-blue?style=flat-square" alt="Version 1.2.0">
-  <img src="https://img.shields.io/badge/100%25-Offline-00d4ff?style=flat-square" alt="100% Offline">
-  <img src="https://img.shields.io/badge/Zero-Tracking-7b2fff?style=flat-square" alt="Zero Tracking">
-  <img src="https://img.shields.io/badge/Open-Source-00ff88?style=flat-square" alt="Open Source">
-  <img src="https://img.shields.io/badge/AES-Encrypted-ff6b6b?style=flat-square" alt="AES Encrypted">
-</p>
+Local password generator and encrypted vault for a single trusted desktop account. This development build changes the vault format. Use synthetic data until you have tested migration and recovery, reviewed the changes independently and validated the target operating system.
 
-<p align="center">
-  <em>Generate strong passwords, save them encrypted, and manage them locally.<br>No cloud. No tracking. No internet required.</em>
-</p>
+**If you used the 1.2.0 console**, assume its saved entries could be readable on disk. Secure affected files and backups and replace those passwords at the original services. Prioritize email, identity providers, financial accounts and reused passwords. Re-encrypting the vault cannot revoke copies. Replace passwords made with the older generator as well.
 
-<p align="center">
-  <a href="../../releases"><img src="https://img.shields.io/badge/Download-Releases-blue?style=for-the-badge" alt="Download"></a>
-  <img src="https://img.shields.io/badge/Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows">
-</p>
+## Start locally
 
----
+Use Python 3.11 and a private virtual environment. From the repository root, run
 
-## Quick Start
-
-### Option 1: Download Pre-built App (Easiest)
-
-1. Go to [**Releases**](../../releases) page
-2. Download `SecurePass.exe` for Windows
-3. **Run it** - that's all!
-4. Your browser opens automatically
-5. **Set a PIN or passphrase** (4+ characters) on first run (this encrypts your passwords)
-6. Start generating and saving passwords
-
-> **No installation, no Python needed.** Just download and run!
-
-### Option 2: Run from Source
-
-```bash
-# Clone the repository
-git clone https://github.com/mondragon-developer/windowsPassGenAdmin.git
-cd windowsPassGenAdmin
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Run the app (shows menu: CLI or Web)
+```sh
+python -m pip install --require-hashes -r requirements.txt
 python app.py
 ```
 
----
+- Choose **2** for the web UI. Waitress binds only to IPv4 loopback on port 5000. If the port is occupied, close the other instance first. Never expose this desktop service with a tunnel, proxy or port forward.
+- Create your first vault in the window opened by the launcher. The URL fragment carries a private first-run capability. The page removes it on load. Keep the link private. Restart the app if you lose it.
+- Choose **1** or run `python src/cli.py` for the console. Use a private interactive terminal. A generated password is printed to the terminal and can remain in scrollback. Master passphrase input is hidden.
+- The optional `python src/gui.py` launcher uses pywebview if installed or opens the default browser. The native wrapper is optional and outside the pinned dependencies.
 
-## Features
+Choose a unique master passphrase of **15–256 printable characters**. Use several unrelated, randomly chosen words. Store a recovery copy separately in a secure location. There is no reset that can decrypt an existing vault.
 
-| Feature | Description |
-|---------|-------------|
-| **PIN or Passphrase** | Unlock with a 4+ character PIN or a full passphrase; only a one-way hash is stored, never the secret itself |
-| **Authenticated Encryption** | Saved entries use AES-128-CBC + HMAC (Fernet) with a key derived via PBKDF2-HMAC-SHA256 and a random per-file salt |
-| **Strong Passwords** | Generates random passwords with letters, numbers, and symbols |
-| **Paste Custom Password** | Use your own password instead of generating one - click "Paste Custom" to paste/type it |
-| **Edit Saved Entries** | Update a saved entry's site, username, or password in place (confirmed with your PIN) |
-| **Character Options** | Toggle uppercase, lowercase, numbers, and symbols on/off |
-| **Auto-Lock** | Locks itself after 30 seconds of inactivity and re-prompts for the PIN |
-| **Reveal on PIN** | The save location and saved passwords stay hidden until you reveal them with your PIN |
-| **Custom Save Location** | Choose where to save your password file |
-| **View Saved Passwords** | Load and decrypt your saved passwords |
-| **Open Any Password File** | Browse and open `.txt` or `.txt.enc` files from anywhere |
-| **Modern Web UI** | Clean, responsive interface with Neon/Classic themes |
-| **One-Click Updates** | Seamless auto-update - click "Update Now" and the app handles everything |
-| **Code Signed** | Digitally signed with Azure Trusted Signing - no SmartScreen warnings |
-| **Version Display** | Current version shown in header for easy reference |
-| **Portable** | Single EXE file, no installation required |
-| **CLI Mode** | Command-line interface available when running from source |
+## Use the vault
 
----
+1. Enter the site and username. Choose the required character groups and a length between 8 and 128. Prefer at least 20 when the site allows it.
+2. Select **Generate** or **Paste Custom**, review the value and save. Copying can leave sensitive values in clipboard history or on synced devices.
+3. Select **Load Passwords** and confirm your passphrase. Use **Edit** and confirm again to change a stored entry. Updating the local record does not change your password on the site.
+4. Select **Lock** when finished. The web UI and the server independently expire idle sessions after 30 seconds. Each tab requires its own unlock. Sessions also have a 15-minute absolute lifetime. In console mode, commands entered after an idle prompt times out are rejected when submitted.
+5. **Change Path** switches the active file without moving entries. New selections are restricted to local `.vault`, `.txt` and `.enc` files under your home directory. **Open File** requires the native file chooser and uses the current passphrase. An edit affects the viewed vault. New entries go to the active vault.
 
-## How It Works
+## Storage, upgrades and recovery
 
-### First Time Setup
+The default directory is `%LOCALAPPDATA%\SecurePass` on Windows and `~/SecurePass` elsewhere. It holds `.env` (the verifier and active path) and, by default, `passwords.vault`. Existing source profiles with a project-root `.env` continue to use it. Do not commit or share a profile. Keep the directory private using OS permissions and full-disk encryption.
 
-1. **Run the app** (double-click EXE or `python app.py`)
-2. **Set your PIN or passphrase** - At least 4 characters; a longer passphrase is stronger
-3. **Done!** - A one-way hash of it is saved, and it encrypts all passwords
+**Before opening an old installation**, stop all instances. Make an encrypted backup of the matching settings and every vault. Include older custom locations, the Windows Documents folder and any literal `~\passwords.txt` file created in the working directory by earlier Unix builds. Preserve the original working directory when migrating. Test the procedure with copies in an isolated account first.
 
-### Generating Passwords
+1. Enter your previous PIN or passphrase. A legacy profile must be upgraded before ordinary access. Confirm the old secret and enter the new phrase twice. The **active file only** is converted. Conversion can include old plaintext JSON, older text, legacy XOR records and Fernet records if every record parses with the same secret. Legacy plaintext and XOR records cannot prove their authenticity. Validate their contents separately.
+2. The app checks the converted data before replacing the file. A failed read stops conversion. If a vault is missing, contains records under multiple old secrets or has an incompatible format, preserve your backups. Do not reset settings or force an overwrite. A separate recovery or import process is needed for incompatible files.
+3. Reopen and check the entry count and values. Older apps cannot read the new format. **Change Passphrase** re-encrypts the active file, invalidates existing web sessions and requires another unlock. Retain the original phrase for all other files and older backups.
+4. To test recovery, close the app and restore the matching pair in an isolated profile. Check the absolute path in the copied settings points to the restored copy before launching. Check that the correct phrase opens all expected entries. Never test over your only copy.
 
-1. Enter your PIN to unlock
-2. Fill in Site/Service name (e.g., "gmail.com")
-3. Fill in Username/Email
-4. Toggle character types (uppercase, lowercase, numbers, symbols)
-5. Adjust password length (8-128 characters)
-6. Click **Generate** - or click **Paste Custom** to supply your own password
-7. Click **Save** to encrypt and store
+## Security boundaries
 
-### Using Your Own Password
+- Random choices and shuffling use the operating system's cryptographic random source. The shared writer refuses saves without a qualifying passphrase.
+- Each `[VAULT3]` file contains a random 16-byte salt, a wrapped random Fernet key and an authenticated encrypted JSON array. PBKDF2-HMAC-SHA256 uses 600,000 iterations to derive the wrapping key. Each write replaces the whole vault with fresh keys and salt. The independent verifier has its own salt. The file limit is 16 MiB.
+- Writes use a per-profile interprocess lock and a private temporary file in the destination directory. During a passphrase change, pending verifier and digest fields allow the next launch to finish recovery if the old or new file matches. The format does not prevent restoring an older valid copy.
+- The local API checks the Host and browser origin, requires a custom header and JSON POSTs, uses short-lived per-tab tokens held in memory and rejects stale edits. Five incorrect web confirmations or unlock attempts within a minute temporarily block further verification in that process. Local rate limits cannot protect a stolen vault file.
+- The server holds the passphrase in memory while unlocked. Python cannot guarantee secure erasure. A compromised operating system, malicious browser extension or process with access to your account can expose secrets. Keep remote access disabled. No mobile sync or cloud backup is included.
 
-Prefer a password you already have? Click **Paste Custom** instead of Generate.
-The output field becomes editable and is filled from your clipboard (or you can
-type it). Fill in the site and username, then **Save** as usual.
+## Updates and builds
 
-### Editing a Saved Entry
+The previous automatic download and script execution endpoints have been removed. The app does not check for updates. Install manually from a trusted release after checking the signature and expected publisher against a separately trusted identity. On Windows use the file's **Digital Signatures** tab or `Get-AuthenticodeSignature`. Reject invalid, unexpected or unverifiable builds. Development binaries are for testing only.
 
-In **Saved Passwords**, click **Edit** on any entry to change its site, username,
-or password. You confirm the change with your PIN, and the file is rewritten
-safely (atomically).
+Run the local regression suite with
 
-### Viewing and Auto-Lock
-
-- The **save location** and **saved passwords** are hidden until you reveal them with your PIN
-- After **30 seconds of inactivity** the app locks and asks for the PIN again
-
-### Where Passwords Are Saved
-
-- **Default:** `Documents\passwords.txt`
-- **Change anytime:** Click "Change Path" button
-- **Format:** A `[SALT]` header plus one encrypted entry per line, like `[ENC2]gAAAAAB...` (each entry is a JSON object encrypted with Fernet)
-- **Older files:** Entries saved by earlier versions (`[ENCRYPTED]...`) are still read and decrypted automatically
-
----
-
-## Running Modes
-
-| Mode | How to Access | Description |
-|------|---------------|-------------|
-| **Web GUI** | Double-click EXE | Opens browser automatically, modern interface |
-| **CLI + Web Menu** | `python app.py` | Choose between CLI or Web interface |
-| **CLI Only** | `python src/cli.py` | Pure command-line experience |
-| **Native Window** | `python src/gui.py` | Desktop window (requires `pywebview`) |
-
----
-
-## Updates
-
-SecurePass includes a seamless auto-update system to keep you on the latest version.
-
-### How Updates Work
-
-1. **Automatic Check**: On startup, the app checks GitHub for new releases
-2. **Notification**: If a new version exists, a banner appears at the top
-3. **One-Click Update**: Click "Update Now" and the app:
-   - Downloads the new version
-   - Shows progress in a modal
-   - Closes the old version
-   - Installs the update
-   - Relaunches automatically
-4. **Fallback**: If auto-update fails, click "Manual Download" to get the file from GitHub
-
-### Your Data is Safe
-
-- Updates only replace the EXE file
-- Your PIN and settings (in `AppData\Local\SecurePass`) are preserved
-- Your saved passwords are never touched
-
-### Upgrading from v1.0.0 or v1.1.0 (Manual)
-
-Older versions don't have auto-update. To upgrade manually:
-
-1. **Close SecurePass completely**
-   - Right-click the system tray or close the browser tab
-   - If it's still running: `Ctrl+Shift+Esc` → Find "SecurePass" → End Task
-2. **Delete or replace** the old `SecurePass.exe`
-3. **Download** the new version from [Releases](../../releases)
-4. **Run** the new EXE - your settings and passwords are preserved!
-
-> Once you're on v1.1.1+, future updates will be automatic with one click.
-
----
-
-## Security & Privacy
-
-> **This app is designed for privacy-conscious users who want full control over their data.**
-
-### What Makes This App Secure
-
-| Protection | Description |
-|------------|-------------|
-| **100% Offline** | Runs entirely on your computer. No internet connection required or used. |
-| **No Cloud Storage** | Your passwords never leave your machine. No servers, no sync, no uploads. |
-| **No Tracking** | Zero analytics, telemetry, cookies, or logging. We don't know you exist. |
-| **No Network Calls** | The app doesn't "phone home" or communicate with any external service.* |
-| **Local-Only Server** | Binds to `127.0.0.1` - only accessible from your own computer. |
-| **Authenticated Encryption** | Saved passwords use AES-128-CBC + HMAC (Fernet); the key is derived with PBKDF2-HMAC-SHA256 (200k iterations) over a random per-file salt. |
-| **PIN Never Stored** | Only a one-way PBKDF2 hash of your PIN is written to disk; the PIN itself lives in memory only while unlocked. |
-| **Auto-Lock** | The app clears the in-memory PIN after 30 seconds of inactivity and re-prompts. |
-| **Open Source** | Full source code available - verify the security yourself. |
-
-*The only network call is the optional update checker, which fetches release info from GitHub. No user data is ever sent.
-
-### Important: PIN and Password Files
-
-> **Each password file is tied to the PIN used when creating it.**
-
-- Passwords are encrypted using your PIN at the time of saving
-- If you change your PIN, previously saved passwords **cannot be decrypted** with the new PIN
-- Each password file only works with its original PIN
-- To access old password files, you must remember the PIN used when they were created
-
-**Example scenario:**
-1. You set PIN `1234` and save passwords to `work-passwords.txt`
-2. Later, you change PIN to `5678` and save passwords to `personal-passwords.txt`
-3. `work-passwords.txt` will only decrypt with PIN `1234`
-4. `personal-passwords.txt` will only decrypt with PIN `5678`
-
-**Best practice:** Use one PIN consistently, or keep track of which PIN was used for each password file.
-
-> **Note on "Change PIN":** Changing your PIN updates the stored hash and applies to *new* entries going forward. It does **not** re-encrypt entries already saved in a file - those still require the PIN they were saved with. Editing an entry re-encrypts that file under the current PIN.
-
-### Honest Limitations
-
-| Limitation | Details |
-|------------|---------|
-| **Secret Strength** | A short numeric PIN is still only as strong as its length. A 4-digit PIN has 10,000 combinations; use a longer passphrase for meaningful protection. |
-| **KDF Cost** | PBKDF2 (200k iterations) slows brute-force but isn't as memory-hard as Argon2/scrypt. |
-| **Local File Storage** | Anyone with both your password file *and* your secret can decrypt it; keep your secret private. |
-| **PIN-Locked Files** | Each file's entries decrypt only with the PIN/passphrase they were saved under. |
-| **No Re-Encrypt on PIN Change** | Changing the PIN does not re-key entries already saved (see the note above). |
-
-### Who Is This For?
-
-- Personal password management for everyday accounts
-- Users who don't trust cloud-based password managers
-- Privacy-conscious individuals who want offline-only solutions
-- Anyone who prefers simplicity over enterprise features
-
-### Who Should Use Something Else?
-
-- Storing highly sensitive secrets (banking, crypto keys) - consider KeePass or Bitwarden
-- Enterprise or team password sharing and sync needs
-- Users requiring a vetted, audited security model with key rotation and recovery
-
-### Verify It Yourself
-
-Since the app is open source, you can:
-1. Read the encryption code in `src/password_utils.py`
-2. Use network monitoring tools to confirm zero outbound connections
-3. Run the app in an isolated environment to verify behavior
-
----
-
-## File Structure
-
-```
-passwordGenerator/
-├── app.py                 # Main entry point
-├── src/
-│   ├── password_utils.py  # Core password/encryption logic
-│   ├── web_app.py         # Flask web server
-│   ├── cli.py             # Command-line interface
-│   └── gui.py             # Native window launcher (uses pywebview)
-├── web/
-│   ├── index.html         # Web interface
-│   ├── styles.css         # Styling (Neon + Classic themes)
-│   ├── app.js             # Frontend logic
-│   └── icon.png           # App icon
-├── requirements.txt       # Python dependencies
-├── .gitignore             # Git ignore rules
-└── README.md              # This file
+```sh
+python -m unittest discover -s tests -v
 ```
 
-**Auto-created files (not in repo):**
-- `.env` - Your PIN and settings
-- `passwords.txt` - Your encrypted passwords
+### Native migration and recovery
 
----
+Close any other service on port 5000 first. Run `py -3.11 tests/run_native.py` on Windows or `python3.11 tests/run_native.py` on macOS. The pinned cryptography wheels support Apple Silicon. Intel Macs may need a source build. The runner creates a temporary copy from an explicit list of files, installs hash-checked dependencies, runs the suite and builds a temporary PyInstaller executable. It needs PyPI connectivity. It does not sign or upload the executable.
 
-## Building the EXE
+The tests use synthetic 1.2.0 profiles with mixed encrypted and plaintext entries, including Unicode and punctuation. They exit a subprocess on each side of the vault replacement and verify the correct recovery behavior on restart. The packaged test uses loopback HTTP and restores to another profile while the original is unavailable. Require both suites to pass and the final PASS line with the intended operating system. The GitHub Actions workflow in `.github/workflows/migration.yml` runs the same checks on separate Windows and macOS runners.
 
-```bash
-# Install PyInstaller
-pip install pyinstaller
+### Browser and build checks
 
-# Build single-file EXE (web-only, no console)
-pyinstaller --onefile --noconsole --add-data "web;web" --add-data "src;src" \
-  --hidden-import flask --hidden-import tkinter --hidden-import cryptography \
-  --name SecurePass --clean app.py
+For the optional Linux browser check, use a test environment with Playwright and Chromium. The test launches a temporary copy, uses a synthetic profile and needs port 5000 free. Set `SECUREPASS_PYTHON` to the absolute app interpreter if it differs from the Playwright interpreter.
+
+```sh
+python tests/browser_smoke.py
+CHECK_IDLE=1 python tests/browser_smoke.py /absolute/path/to/SecurePass
 ```
 
-> The bundled `SecurePass.spec` already includes these settings. Encryption now
-> depends on the `cryptography` package, so make sure `pip install -r requirements.txt`
-> ran before building.
+To build a Windows test executable from the repository root, run
 
-Output: `dist/SecurePass.exe`
-
----
-
-## Troubleshooting
-
-| Problem | Solution |
-|---------|----------|
-| **Forgot PIN** | Delete `.env` file and restart. Note: old passwords won't decrypt with new PIN |
-| **Can't find passwords** | Check "Save Location" in app. Default: `Documents\passwords.txt` |
-| **App won't start** | Make sure port 5000 is free. Close other instances of SecurePass first |
-| **[Unable to decrypt]** | The file was created with a different PIN. Use the original PIN to decrypt |
-| **Browser doesn't open** | Manually go to `http://127.0.0.1:5000` |
-| **Old passwords won't open** | Password files are tied to the PIN used when saving. You need the original PIN |
-| **Multiple instances running** | Close all SecurePass processes in Task Manager before starting a new one |
-
-**Where is the `.env` file stored?**
-- **EXE mode:** `C:\Users\<YourName>\AppData\Local\SecurePass\.env`
-- **Script mode:** In the project folder
-
----
-
-## For Developers
-
-### Running in Development
-
-```bash
-# Install dependencies
-pip install -r requirements.txt
-
-# Run with auto-reload
-python -c "from src.web_app import app; app.run(debug=True)"
+```sh
+python -m pip install --require-hashes -r requirements.txt -r requirements-build.txt
+python -m PyInstaller --onefile --noconsole --add-data "web;web" --hidden-import tkinter --icon web/icon.ico --name SecurePass --clean app.py
 ```
 
-### API Endpoints
-
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/api/generate` | POST | Generate a password (supports character type options) |
-| `/api/save` | POST | Save encrypted password (requires verified PIN) |
-| `/api/passwords` | GET | Load all passwords (requires verified PIN) |
-| `/api/passwords/update` | POST | Edit a saved entry's site/username/password (requires verified PIN) |
-| `/api/path` | GET/POST | Get/set save path (GET requires verified PIN) |
-| `/api/path/validate` | POST | Validate a file path |
-| `/api/path/browse` | POST | Browse for folder (file dialog) |
-| `/api/file/browse` | POST | Browse for password file |
-| `/api/file/read` | POST | Read passwords from a specific file |
-| `/api/pin/status` | GET | Check if PIN is set |
-| `/api/pin/verify` | POST | Verify PIN (and start a session) |
-| `/api/pin/set` | POST | Set new PIN |
-| `/api/pin/lock` | POST | Clear the in-memory PIN (used by auto-lock) |
-| `/api/version` | GET | Get current app version |
-| `/api/check-update` | GET | Check GitHub for updates |
-
----
+The workflows run tests before packaging. For Linux and macOS use `--add-data "web:web"` and omit the Windows icon flag. To refresh pins, review the two `.in` files and use the corresponding `uv pip compile` command at the top of each generated requirements file. Review dependency changes before rebuilding.
 
 ## Changelog
 
-### v1.2.0 (Current)
+### 1.2.1-dev
+
+Local security changes include mandatory encryption in both consoles, stronger master passphrases, active-vault migration, independent web sessions, local request protections and manual-only updates.
+
+### v1.2.0
 
 - **Stronger encryption**: Saved entries now use AES-128-CBC + HMAC (Fernet) with a key derived via PBKDF2-HMAC-SHA256 (200k iterations) and a random per-file salt, replacing the old XOR scheme. Older `[ENCRYPTED]` files are still read and decrypted.
 - **PIN never stored in clear**: Only a one-way PBKDF2 hash of the PIN is saved; legacy plaintext PINs upgrade automatically on first unlock.

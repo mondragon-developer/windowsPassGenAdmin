@@ -5,45 +5,26 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>SecurePass - Offline Password Manager</title>
   <link rel="icon" href="icon.png" type="image/png">
-  <link rel="stylesheet" href="styles.css?v=6">
+  <link rel="stylesheet" href="styles.css?v=7">
 </head>
 <body>
   <div id="app" class="neon-theme">
     <!-- PIN Modal (shows first) -->
     <div id="pinModal" class="modal active">
       <div class="modal-content">
-        <h2>🔐 Enter PIN or Passphrase</h2>
-        <p id="pinMessage">First time? Set a PIN or passphrase (4+ characters) to unlock the app.</p>
+        <h2>🔐 Master Passphrase</h2>
+        <p id="pinMessage">Checking local profile…</p>
         <div class="pin-input-group">
-          <input id="pinInput" class="pin-field" type="password" placeholder="PIN or passphrase" autocomplete="current-password">
+          <input id="pinInput" class="pin-field" type="password" placeholder="Passphrase" autocomplete="current-password">
         </div>
-        <button id="pinSubmit" class="btn-primary">Unlock</button>
+        <input id="setupRepeat" class="pin-field" type="password" placeholder="Repeat master passphrase" autocomplete="new-password" hidden>
+        <button id="pinSubmit" disabled class="btn-primary">Unlock</button>
         <p id="pinError" class="error" style="display:none;"></p>
       </div>
     </div>
 
-    <!-- Update Banner (hidden by default) -->
-    <div id="updateBanner" class="update-banner" style="display:none;">
-      <span id="updateMessage"></span>
-      <button id="updateNowBtn" class="update-btn">Update Now</button>
-      <a id="updateLink" href="#" target="_blank" class="update-link">Manual Download</a>
-      <button id="dismissUpdate" class="update-dismiss">&times;</button>
-    </div>
-
-    <!-- Update Progress Modal -->
-    <div id="updateModal" class="modal">
-      <div class="modal-content">
-        <h2>Updating SecurePass</h2>
-        <p id="updateStatus">Downloading update...</p>
-        <div class="update-progress">
-          <div id="updateProgressBar" class="update-progress-bar"></div>
-        </div>
-        <p id="updateError" class="error" style="display:none;"></p>
-      </div>
-    </div>
-
     <!-- Main App -->
-    <header class="topbar">
+    <header class="topbar" inert>
       <div class="title"><img src="icon.png" alt="" class="title-icon"><span class="title-text">Secure<span class="title-accent">Pass</span></span><span id="appVersion" class="app-version"></span></div>
       <div class="theme-switch">
         <label>Theme:</label>
@@ -52,10 +33,11 @@
           <option value="classic">Classic</option>
         </select>
       </div>
-      <button id="changePinBtn" class="btn-small">Change PIN</button>
+      <button id="changePinBtn" class="btn-small">Change Passphrase</button>
+      <button id="lockBtn" class="btn-small">Lock</button>
     </header>
 
-    <main class="container">
+    <main class="container" inert>
       <section class="panel left">
         <h2>🔑 Generator</h2>
         
@@ -109,7 +91,7 @@
 
         <div class="form-group">
           <label>Generated Password</label>
-          <textarea id="generated" rows="3" readonly class="textarea-output"></textarea>
+          <textarea id="generated" autocomplete="off" spellcheck="false" rows="3" readonly class="textarea-output"></textarea>
         </div>
 
         <div class="path-section">
@@ -144,12 +126,12 @@
     <!-- Change PIN Modal -->
     <div id="changePinModal" class="modal">
       <div class="modal-content">
-        <h2>🔐 Change PIN or Passphrase</h2>
-        <p>Enter your new PIN or passphrase (4+ characters):</p>
-        <div class="pin-input-group">
-          <input id="newPinInput" class="pin-field" type="password" placeholder="New PIN or passphrase" autocomplete="new-password">
-        </div>
-        <button id="changePinSubmit" class="btn-primary">Save New PIN</button>
+        <h2>🔐 Change Passphrase</h2>
+        <p id="changeInfo"></p>
+        <input id="currentPinInput" class="pin-field" type="password" placeholder="Current passphrase or PIN" autocomplete="current-password">
+        <input id="newPinInput" class="pin-field" type="password" placeholder="New passphrase (15–256)" autocomplete="new-password">
+        <input id="repeatPinInput" class="pin-field" type="password" placeholder="Repeat new passphrase" autocomplete="new-password">
+        <button id="changePinSubmit" class="btn-primary">Re-encrypt active vault</button>
         <button id="closePinModal" class="btn-secondary">Cancel</button>
         <p id="changePinError" class="error" style="display:none;"></p>
       </div>
@@ -162,20 +144,13 @@
 
         <div class="path-guide">
           <p><strong>Where should we save your passwords?</strong></p>
-          <p style="font-size: 12px; margin: 10px 0; opacity: 0.8;">Choose a location. You can use any filename you want!</p>
-        </div>
-
-        <div class="path-examples">
-          <p style="font-size: 12px; font-weight: bold; margin-bottom: 10px;">Quick Locations:</p>
-          <div class="example-buttons" id="quickLocationBtns">
-            <!-- Populated dynamically by JavaScript -->
-          </div>
+          <p style="font-size: 12px; margin: 10px 0; opacity: 0.8;">Choose a .vault, .txt or .enc file in your home folder. This switches vaults without moving entries.</p>
         </div>
 
         <div class="path-input-section">
-          <label style="font-size: 12px; font-weight: bold; display: block; margin-bottom: 8px;">Or browse/enter a custom path:</label>
+          <label style="font-size: 12px; font-weight: bold; display: block; margin-bottom: 8px;">Browse/enter a custom path:</label>
           <div class="path-input-row">
-            <input id="newPath" type="text" class="input-field" placeholder="C:\MyFolder\my_secret_file.txt">
+            <input id="newPath" type="text" class="input-field" placeholder="Full path inside your home folder">
             <button id="browsePathBtn" type="button" class="btn-browse">📂 Browse</button>
           </div>
           <p style="font-size: 11px; margin-top: 8px; opacity: 0.7;">💡 Click Browse to select a folder, then change the filename if you want</p>
@@ -229,7 +204,7 @@
         <div class="form-group">
           <label>Password</label>
           <div class="path-input-row">
-            <input id="editPassword" type="password" class="input-field" placeholder="password">
+            <input id="editPassword" autocomplete="off" type="password" class="input-field" placeholder="password">
             <button id="editPwToggle" type="button" class="btn-small">👁️ Show</button>
           </div>
         </div>
@@ -241,13 +216,13 @@
       </div>
     </div>
 
-    <!-- Confirm PIN Modal (reused for revealing data and confirming edits) -->
+    <!-- Confirm Passphrase Modal (reused for revealing data and confirming edits) -->
     <div id="confirmPinModal" class="modal">
       <div class="modal-content">
-        <h2>🔐 Confirm PIN</h2>
-        <p id="confirmPinMessage">Enter your PIN to continue.</p>
+        <h2>🔐 Confirm Passphrase</h2>
+        <p id="confirmPinMessage">Enter your passphrase to continue.</p>
         <div class="pin-input-group">
-          <input id="confirmPinInput" class="pin-field" type="password" placeholder="PIN or passphrase" autocomplete="current-password">
+          <input id="confirmPinInput" class="pin-field" type="password" placeholder="Passphrase" autocomplete="current-password">
         </div>
         <div class="path-buttons">
           <button id="confirmPinSubmit" class="btn-primary">Confirm</button>
@@ -258,6 +233,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=9"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>
