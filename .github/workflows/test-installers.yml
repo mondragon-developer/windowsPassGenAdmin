@@ -16,8 +16,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Rebuild the Mac packages without using Azure signing again.
-        os: ${{ fromJSON(contains(github.event.head_commit.message, '[mac-only]') && '["macos-15","macos-15-intel"]' || '["windows-2025","macos-15","macos-15-intel"]') }}
+        # Limit retries to the affected platform and avoid unnecessary signing.
+        os: ${{ fromJSON(contains(github.event.head_commit.message, '[windows-only]') && '["windows-2025"]' || contains(github.event.head_commit.message, '[mac-only]') && '["macos-15","macos-15-intel"]' || '["windows-2025","macos-15","macos-15-intel"]') }}
     env:
       PYTHONUTF8: '1'
       PYTHONNOUSERSITE: '1'
