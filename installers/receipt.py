@@ -30,6 +30,12 @@ def record():
     info = dict(commit=os.environ["GITHUB_SHA"], run=os.environ["GITHUB_RUN_ID"],
                 architecture=platform.machine(), installer=installer.name, sha256=sha256(installer),
                 installed_executable_sha256=sha256(binary))
+    if sys.platform == "win32":
+        if os.environ.get("SP_TEST_CERT_SHA256"):
+            info["test_certificate_sha256"] = os.environ["SP_TEST_CERT_SHA256"]
+            info["signing"] = "Ephemeral test certificate only"
+        else:
+            info["signing"] = "Verified Azure publisher with timestamp"
     if sys.platform == "darwin":
         # A one-run key binds the exact disk image to the build receipt. Only
         # the public key and detached signature leave the ephemeral process.

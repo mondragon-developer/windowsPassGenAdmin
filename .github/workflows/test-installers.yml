@@ -45,8 +45,12 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Build the separate lab application
         run: python installers/build.py
+      - name: Sign, install and verify Windows with an ephemeral test-only certificate
+        if: runner.os == 'Windows' && contains(github.event.head_commit.message, '[test-cert]')
+        shell: pwsh
+        run: ./installers/windows.ps1 temporary
       - name: Sign and verify Windows application with Azure
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && !contains(github.event.head_commit.message, '[test-cert]')
         shell: pwsh
         env:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
@@ -54,11 +58,11 @@ jobs:
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
         run: ./installers/windows.ps1 sign-app
       - name: Create per-user Windows setup
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && !contains(github.event.head_commit.message, '[test-cert]')
         shell: pwsh
         run: ./installers/windows.ps1 package
       - name: Sign and verify Windows installer with Azure
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && !contains(github.event.head_commit.message, '[test-cert]')
         shell: pwsh
         env:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
@@ -66,7 +70,7 @@ jobs:
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
         run: ./installers/windows.ps1 sign-setup
       - name: Install Windows setup and verify installed publisher and bytes
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && !contains(github.event.head_commit.message, '[test-cert]')
         shell: pwsh
         run: ./installers/windows.ps1 install
       - name: Sign locally, verify DMG and install the macOS application
