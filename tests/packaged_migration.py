@@ -30,6 +30,19 @@ def api(route, body=None, token="", expected=200):
         connection.close()
 
 
+LAB = "SecurePass-Lab-1.2.2-dev"
+
+
+def test_home(parent):
+    if os.environ.get("SP_TEST_INSTALLED") != "1":
+        return parent
+    # An existing non-lab configuration must not affect the installed build.
+    canary = settings(parent)
+    canary.parent.mkdir(parents=True, exist_ok=True)
+    canary.write_bytes(b"invalid synthetic non-lab settings")
+    return parent / LAB
+
+
 @contextmanager
 def launch(binary, home):
     with socket.socket() as check:
@@ -40,7 +53,11 @@ def launch(binary, home):
         else:
             check.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             check.bind(("127.0.0.1", 5000))
-    env = profile_env(home)
+    installed = os.environ.get("SP_TEST_INSTALLED") == "1"
+    if installed and home.name != LAB:
+        raise RuntimeError("Incorrect test profile layout")
+    env = profile_env(home.parent if installed else home)
+    env.pop("SP_TEST_INSTALLED", None)
     env["BROWSER"] = "python -c pass %s"
     process = subprocess.Popen([str(binary)], cwd=home, env=env, start_new_session=os.name != "nt")
     try:
@@ -56,6 +73,8 @@ def launch(binary, home):
                 time.sleep(.2)
         else:
             raise TimeoutError("SecurePass did not start")
+        if api("version")["version"] != "1.2.2-dev":
+            raise RuntimeError("Unexpected installed version")
         yield
     finally:
         if process.poll() is None:
@@ -65,6 +84,8 @@ def launch(binary, home):
             else:
                 os.killpg(process.pid, signal.SIGTERM)
         process.wait(timeout=15)
+        if installed and settings(home.parent).read_bytes() != b"invalid synthetic non-lab settings":
+            raise AssertionError("Non-lab test profile changed")
 
 
 def confirm_entries():
@@ -82,7 +103,7 @@ class PackagedMigration(unittest.TestCase):
     def test_missing_legacy_source_does_not_report_success(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
-            home = root / "primary"
+            home = test_home(root / "primary")
             path = legacy_profile(home)
             original = path.read_bytes(), settings(home).read_bytes()
             moved = path.rename(root / "moved.txt")
@@ -96,7 +117,7 @@ class PackagedMigration(unittest.TestCase):
     def test_migrate_restart_and_restore(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
-            home = root / "primary"
+            home = test_home(root / "primary")
             path = legacy_profile(home)
             with launch(BINARY, home):
                 result = api("pin/verify", {"pin": OLD}, expected=403)
@@ -110,7 +131,7 @@ class PackagedMigration(unittest.TestCase):
                 confirm_entries()
             with launch(BINARY, home):
                 confirm_entries()
-            restored = root / "restored"
+            restored = test_home(root / "restored")
             backup = restore_to(home, path, restored)
             # Make it impossible to pass by accidentally opening the original.
             home.rename(root / "offline")
