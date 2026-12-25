@@ -17,7 +17,11 @@ dmg="$PWD/packages/SecurePass-1.2.2-dev-macOS-$arch-Test.dmg"
 ditto "dist/$app" "$stage/$app"
 codesign --force --sign - --timestamp=none "$stage/$app"
 codesign --verify --deep --strict --all-architectures --verbose=2 "$stage/$app"
-lipo -verify_arch "$arch" "$stage/$app/$binary"
+actual=$(lipo -archs "$stage/$app/$binary")
+if [[ "$actual" != "$arch" ]]; then
+  echo "::error::Expected $arch, got $actual"
+  exit 1
+fi
 ln -s /Applications "$stage/Applications"
 hdiutil create -volname "SecurePass Test 1.2.2" -srcfolder "$stage" -fs HFS+ -format UDZO "$dmg"
 codesign --force --sign - --timestamp=none "$dmg"
