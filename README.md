@@ -1,6 +1,6 @@
 <p align="center"><img src="web/icon.png" alt="SecurePass" width="140"></p>
 
-# SecurePass · 1.2.1-dev
+# SecurePass · 1.2.2-dev
 
 Local password generator and encrypted vault for a single trusted desktop account. This development build changes the vault format. Use synthetic data until you have tested migration and recovery, reviewed the changes independently and validated the target operating system.
 
@@ -28,7 +28,7 @@ Choose a unique master passphrase of **15–256 printable characters**. Use seve
 2. Select **Generate** or **Paste Custom**, review the value and save. Copying can leave sensitive values in clipboard history or on synced devices.
 3. Select **Load Passwords** and confirm your passphrase. Use **Edit** and confirm again to change a stored entry. Updating the local record does not change your password on the site.
 4. Select **Lock** when finished. The web UI and the server independently expire idle sessions after 30 seconds. Each tab requires its own unlock. Sessions also have a 15-minute absolute lifetime. In console mode, commands entered after an idle prompt times out are rejected when submitted.
-5. **Change Path** switches the active file without moving entries. New selections are restricted to local `.vault`, `.txt` and `.enc` files under your home directory. **Open File** requires the native file chooser and uses the current passphrase. An edit affects the viewed vault. New entries go to the active vault.
+5. **Change Path** switches the active file and registers both files for future passphrase changes. Choose working vaults only. Never register backups. New selections are restricted to local `.vault`, `.txt` and `.enc` files under your home directory. **Open File** requires the native file chooser and uses the current passphrase. An edit affects the viewed vault. New entries go to the active vault.
 
 ## Storage, upgrades and recovery
 
@@ -36,10 +36,18 @@ The default directory is `%LOCALAPPDATA%\SecurePass` on Windows and `~/SecurePas
 
 **Before opening an old installation**, stop all instances. Make an encrypted backup of the matching settings and every vault. Include older custom locations, the Windows Documents folder and any literal `~\passwords.txt` file created in the working directory by earlier Unix builds. Preserve the original working directory when migrating. Test the procedure with copies in an isolated account first.
 
-1. Enter your previous PIN or passphrase. A legacy profile must be upgraded before ordinary access. Confirm the old secret and enter the new phrase twice. The **active file only** is converted. Conversion can include old plaintext JSON, older text, legacy XOR records and Fernet records if every record parses with the same secret. Legacy plaintext and XOR records cannot prove their authenticity. Validate their contents separately.
+1. Enter your previous PIN or passphrase. A legacy profile must be upgraded before ordinary access. Confirm the old secret and enter the new phrase twice. Choose **Review vaults**. Check the original path and entry count before confirming. The legacy profile must have a readable, nonempty source. If the implicit path is missing, restart from the original folder or restore the matched profile. Creating an empty vault requires a separate new profile. Only the legacy active file is converted. Conversion can include old plaintext JSON, older text, legacy XOR records and Fernet records if every record parses with the same secret. Legacy plaintext and XOR records cannot prove their authenticity. Validate their contents separately.
 2. The app checks the converted data before replacing the file. A failed read stops conversion. If a vault is missing, contains records under multiple old secrets or has an incompatible format, preserve your backups. Do not reset settings or force an overwrite. A separate recovery or import process is needed for incompatible files.
-3. Reopen and check the entry count and values. Older apps cannot read the new format. **Change Passphrase** re-encrypts the active file, invalidates existing web sessions and requires another unlock. Retain the original phrase for all other files and older backups.
-4. To test recovery, close the app and restore the matching pair in an isolated profile. Check the absolute path in the copied settings points to the restored copy before launching. Check that the correct phrase opens all expected entries. Never test over your only copy.
+3. Reopen and check the entry count and values. Older apps cannot read the new format. For subsequent changes follow the rotation procedure below. Retain older phrases for unregistered files and backups.
+4. To test recovery, close the app and restore the matching pair in an isolated profile. Verify that PASSWORD_FILE_PATH and every path in the OTHER_VAULTS JSON list in the copied settings point to the restored copies before launching. Use backups taken after a completed operation, with no pending changes. Check that the correct phrase opens all expected entries. Never test over your only copy.
+
+### Rotate a master passphrase
+
+1. Back up settings and all working files together, with the app stopped. Keep old backup phrases separately. A change of master passphrase does not rotate passwords at websites.
+2. Register each working vault via **Change Path**. The profile records these paths locally. Files from earlier versions are not discovered automatically. **Open File** alone does not register them. To reconnect a separate VAULT3 working file left on an older phrase by 1.2.1, select **Re-encrypt a separate 1.2.1 vault**, provide its previous phrase and confirm the current one. This rewrites the selected working file with the current phrase. If interrupted before switching, check the file with the current phrase before retrying.
+3. Select **Change Passphrase** and **Review vaults**. Verify every path and count. Stop if a file is unlisted, a backup is listed, or a count differs. Confirm only once the inventory matches. Missing, unreadable, duplicate or changed files stop the operation. Registered paths must stay available. Restore missing files from a verified matching backup before retrying.
+4. Unlock again with the new phrase and check each vault. Other tabs receive a lock signal. Independent browser profiles check the server periodically without renewing their sessions. Background tabs conceal the UI until revalidation. Suspended or disconnected browsers cannot guarantee instantaneous clearing. Close all windows on unattended devices.
+5. If the program stops during a multi-file change, keep every file in place, including hidden `.securepass-rotation-*` files next to the settings. After the manifest is saved the next launch finishes outstanding replacements from staged encrypted copies. Before the manifest is saved the old phrase still applies. Do not delete stage files or try to repair partial rotations by hand. If recovery stops, preserve the files and restore a complete matched backup in isolation.
 
 ## Security boundaries
 
@@ -63,7 +71,7 @@ python -m unittest discover -s tests -v
 
 Close any other service on port 5000 first. Run `py -3.11 tests/run_native.py` on Windows or `python3.11 tests/run_native.py` on macOS. The pinned cryptography wheels support Apple Silicon. Intel Macs may need a source build. The runner creates a temporary copy from an explicit list of files, installs hash-checked dependencies, runs the suite and builds a temporary PyInstaller executable. It needs PyPI connectivity. It does not sign or upload the executable.
 
-The tests use synthetic 1.2.0 profiles with mixed encrypted and plaintext entries, including Unicode and punctuation. They exit a subprocess on each side of the vault replacement and verify the correct recovery behavior on restart. The packaged test uses loopback HTTP and restores to another profile while the original is unavailable. Require both suites to pass and the final PASS line with the intended operating system. The GitHub Actions workflow in `.github/workflows/migration.yml` runs the same checks on separate Windows and macOS runners.
+The tests use synthetic 1.2.0 profiles with mixed encrypted and plaintext entries, including Unicode and punctuation. They exit a subprocess on each side of the vault replacement and verify the correct recovery behavior on restart. The packaged test uses loopback HTTP and restores to another profile while the original is unavailable. Require both suites to pass and the final PASS line with the intended operating system. The GitHub Actions workflow in `.github/workflows/migration.yml` adds `--browser` on Windows and macOS. This installs hash-pinned test dependencies after packaging and uses local Chromium or downloads the Playwright Chromium headless shell. It drives a packaged migration, a multiline edit, rotation of two working vaults, tab locking across two browser contexts and a restart.
 
 ### Browser and build checks
 
@@ -84,6 +92,10 @@ python -m PyInstaller --onefile --noconsole --add-data "web;web" --hidden-import
 The workflows run tests before packaging. For Linux and macOS use `--add-data "web:web"` and omit the Windows icon flag. To refresh pins, review the two `.in` files and use the corresponding `uv pip compile` command at the top of each generated requirements file. Review dependency changes before rebuilding.
 
 ## Changelog
+
+### 1.2.2-dev
+
+Require a verified migration source, preserve unchanged passwords on edit, rotate registered working vaults with crash recovery, and lock other tabs on passphrase changes.
 
 ### 1.2.1-dev
 

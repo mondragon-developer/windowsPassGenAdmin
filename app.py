@@ -5,7 +5,7 @@ import webbrowser
 
 from src.cli import main as run_cli
 
-APP_VERSION = "1.2.1-dev"
+APP_VERSION = "1.2.2-dev"
 IS_WINDOWED = getattr(sys, "frozen", False)
 
 

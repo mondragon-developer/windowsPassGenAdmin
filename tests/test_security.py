@@ -186,6 +186,76 @@ class Storage(Profile):
             self.assertEqual(self.entries(expected), [ITEM])
             self.assertNotIn(b"PENDING_HASH", self.config.read_bytes())
 
+    def two_vaults(self):
+        store.set_pin(MASTER)
+        store.save_password(**ITEM, file_path=self.path, pin=MASTER)
+        second = self.home / "secondary.vault"
+        store.set_password_file_path(str(second), pin=MASTER)
+        store.save_password(**dict(ITEM, site="second.invalid"), file_path=second, pin=MASTER)
+        return second
+
+    def test_rotate_all_working_vaults_and_leave_backups_alone(self):
+        second = self.two_vaults()
+        backup = self.home / "backup.vault"
+        backup.write_bytes(self.path.read_bytes())
+        plan = store.change_plan(MASTER)
+        self.assertEqual([(row["path"], row["count"]) for row in plan],
+                         [(str(second), 1), (str(self.path), 1)])
+        store.change_pin(MASTER, NEXT, expected=plan)
+        self.assertEqual(vault.decode(backup.read_bytes(), MASTER), [ITEM])
+        for path in (second, self.path):
+            store.set_password_file_path(str(path), pin=NEXT)
+            with self.assertRaises(vault.VaultError):
+                store.read_passwords(path, MASTER)
+        self.assertEqual(self.entries(NEXT), [ITEM])
+        self.assertEqual(vault.decode(second.read_bytes(), NEXT), [dict(ITEM, site="second.invalid")])
+        self.assertNotIn(b"ROTATION=", self.config.read_bytes())
+
+    def test_missing_or_changed_secondary_aborts_before_first_write(self):
+        second = self.two_vaults()
+        plan = store.change_plan(MASTER)
+        original = (second.read_bytes(), self.config.read_bytes())
+        good = self.path.read_bytes()
+        for invalid in (None, b"broken", vault.encode([dict(ITEM, site="changed")], MASTER)):
+            if invalid is None:
+                self.path.unlink()
+                with self.assertRaises(vault.VaultError):
+                    store.set_password_file_path(str(self.path), pin=MASTER)
+            else:
+                self.path.write_bytes(invalid)
+            with self.assertRaises(vault.VaultError):
+                store.change_pin(MASTER, NEXT, expected=plan)
+            self.assertEqual(original, (second.read_bytes(), self.config.read_bytes()))
+            self.assertEqual(vault.contents(self.path), invalid)
+            self.assertFalse(list(self.home.glob(".securepass-rotation-*")))
+        self.path.write_bytes(good)
+        self.assertTrue(store.verify_pin(MASTER))
+
+    def test_interrupted_rotation_refuses_unexpected_contents(self):
+        second = self.two_vaults()
+        original = self.path.read_bytes()
+        write = vault.atomic_write
+
+        def fail(path, data):
+            if Path(path) == self.path:
+                raise OSError("simulated failure on second replacement")
+            write(path, data)
+
+        with patch.object(vault, "atomic_write", side_effect=fail), self.assertRaises(OSError):
+            store.change_pin(MASTER, NEXT)
+        self.assertIn(b"ROTATION=", self.config.read_bytes())
+        for path in self.home.glob(".securepass-rotation-*"):
+            self.assertTrue(path.read_bytes().startswith(vault.PREFIX))
+        self.assertEqual(vault.decode(second.read_bytes(), NEXT)[0]["site"], "second.invalid")
+        self.path.write_bytes(b"unexpected")
+        with self.assertRaises(vault.VaultError):
+            store.verify_pin(NEXT)
+        self.assertEqual(self.path.read_bytes(), b"unexpected")
+        self.path.write_bytes(original)
+        self.assertTrue(store.verify_pin(NEXT))
+        self.assertEqual(self.entries(NEXT), [ITEM])
+        self.assertFalse(list(self.home.glob(".securepass-rotation-*")))
+
     def test_failed_replace_cleans_temporary_file(self):
         store.save_password(**ITEM, file_path=self.path, pin=MASTER)
         with patch("os.replace", side_effect=OSError), self.assertRaises(OSError):
@@ -261,7 +331,8 @@ class Web(Profile):
         self.assertEqual(self.call("passwords/update", edit, first).status_code, 403)
         second = self.call("pin/verify", {"pin": MASTER}).json["token"]
         self.assertEqual(self.call("pin/change", dict(current="wrong", pin=NEXT), first).status_code, 403)
-        self.assertEqual(self.call("pin/change", dict(current=MASTER, pin=NEXT), first).status_code, 200)
+        plan = self.call("pin/plan", dict(current=MASTER), first).json["vaults"]
+        self.assertEqual(self.call("pin/change", dict(current=MASTER, pin=NEXT, vaults=plan), first).status_code, 200)
         for token in (first, second):
             self.assertEqual(self.call("save", ITEM, token).status_code, 401)
         self.assertFalse(store.verify_pin(MASTER))
@@ -277,7 +348,9 @@ class Web(Profile):
         self.assertNotIn("token", r.json)
         change = dict(current="1234", pin=MASTER)
         self.assertEqual(self.call("pin/change", change).status_code, 403)
-        self.assertEqual(self.call("pin/change", dict(change, upgrade=True)).status_code, 200)
+        self.assertEqual(self.call("pin/change", dict(change, upgrade=True)).status_code, 400)
+        plan = self.call("pin/plan", dict(current="1234", upgrade=True)).json["vaults"]
+        self.assertEqual(self.call("pin/change", dict(change, upgrade=True, vaults=plan)).status_code, 200)
         self.assertEqual(self.entries(), [ITEM])
 
     def test_path_scope(self):
@@ -335,3 +408,41 @@ class Web(Profile):
             self.assertEqual(self.call("pin/confirm", dict(pin=MASTER), token).status_code, 429)
             now.return_value += 61
             self.assertEqual(self.call("pin/verify", dict(pin=MASTER)).status_code, 200)
+
+
+    def test_reconnect_detached_vault_with_previous_phrase(self):
+        token = self.setup_vault()
+        self.call("pin/confirm", {"pin": MASTER}, token)
+        other = self.home / "detached.vault"
+        original = vault.encode([ITEM], NEXT)
+        other.write_bytes(original)
+        args = dict(path=str(other), previous=NEXT)
+        self.assertEqual(self.call("path", args, token).status_code, 403)
+        self.assertEqual(self.call("path", dict(args, previous="wrong", current=MASTER), token).status_code, 400)
+        self.assertEqual(other.read_bytes(), original)
+        self.assertEqual(self.call("path", dict(args, current=MASTER), token).status_code, 200)
+        self.assertEqual(vault.decode(other.read_bytes(), MASTER), [ITEM])
+        self.assertEqual(len(store.change_plan(MASTER)), 2)
+
+    def test_site_edit_preserves_exact_password_and_requires_a_choice(self):
+        token = self.setup_vault()
+        secret = "  å\r\nb\rc\n漢字  "
+        self.assertEqual(self.call("save", dict(ITEM, password=secret), token).status_code, 200)
+        self.call("pin/confirm", dict(pin=MASTER), token)
+        self.call("passwords", token=token)
+        edit = dict(site="updated.invalid", username="demo", index=0)
+        for fields, code in [({}, 400), (dict(password="wrong", keep_password=True), 400),
+                             (dict(keep_password=True), 200)]:
+            self.call("pin/confirm", dict(pin=MASTER, edit=True), token)
+            self.assertEqual(self.call("passwords/update", dict(edit, **fields), token).status_code, code)
+        self.assertEqual(self.entries(), [dict(ITEM, site=edit["site"], password=secret)])
+
+    def test_session_status_does_not_renew_or_restore_access(self):
+        with patch.object(sessions, "monotonic", return_value=100) as now:
+            token = self.setup_vault()
+            for tick in (101, 115, 129):
+                now.return_value = tick
+                self.assertEqual(self.call("session", token=token).status_code, 200)
+            now.return_value = 130
+            self.assertEqual(self.call("session", token=token).status_code, 401)
+            self.assertEqual(self.call("activity", {}, token).status_code, 401)

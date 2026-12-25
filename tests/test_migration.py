@@ -23,6 +23,7 @@ RECORDS = [
     dict(site="archivo.example.invalid", username="prueba, dos", password="demo:/#= con espacios"),
 ]
 INTERRUPTED = 73
+FINAL = "synthetic sunset quartz amber"
 
 
 def profile_env(home):
@@ -106,6 +107,46 @@ def child(action, path):
     from src import password_utils as store, vault
     check = unittest.TestCase()
     check.assertEqual(store.ENV_FILE_PATH, settings(home))
+    if action == "wrong_folder":
+        other = home / "another-directory"
+        other.mkdir()
+        os.chdir(other)
+        if os.name == "nt":
+            # Windows resolves the default independently of the launch folder.
+            check.assertEqual(store.change_plan(OLD)[0]["count"], len(RECORDS))
+            path.rename(other / "missing.txt")
+        with check.assertRaises(vault.VaultError):
+            store.change_plan(OLD)
+        with check.assertRaises(vault.VaultError):
+            store.change_pin(OLD, NEW)
+        check.assertFalse(Path(store.DEFAULT_PASSWORD_FILE).exists())
+        if os.name == "nt":
+            (other / "missing.txt").rename(path)
+        return
+    if action == "rotate":
+        store.change_pin(OLD, NEW)
+        other = home / "other.vault"
+        store.set_password_file_path(str(other), pin=NEW)
+        store.save_password(**RECORDS[0], file_path=other, pin=NEW)
+        write = vault.atomic_write
+
+        def stop_between(target, data):
+            write(target, data)
+            if Path(target) == other:
+                os._exit(INTERRUPTED)
+
+        with patch.object(vault, "atomic_write", side_effect=stop_between):
+            store.change_pin(NEW, FINAL)
+        raise AssertionError("Missing first replacement")
+    if action == "recover_rotation":
+        check.assertTrue(store.verify_pin(FINAL))
+        check.assertFalse(store.verify_pin(NEW))
+        for file, expected in [(path, RECORDS), (home / "other.vault", RECORDS[:1])]:
+            check.assertEqual(vault.decode(file.read_bytes(), FINAL), expected)
+            with check.assertRaises(vault.VaultError):
+                vault.decode(file.read_bytes(), NEW)
+        check.assertNotIn(b"ROTATION=", settings(home).read_bytes())
+        return
     if action in ("before", "after"):
         write = vault.atomic_write
 
@@ -166,6 +207,20 @@ class Migration(unittest.TestCase):
         self.run_child("reopen", restored, dest)
         self.assertEqual(backup, (path.read_bytes(), settings(self.home).read_bytes()))
 
+    def test_implicit_origin_missing_never_creates_empty_vault(self):
+        path = legacy_profile(self.home)
+        before = path.read_bytes(), settings(self.home).read_bytes()
+        self.run_child("wrong_folder", path)
+        self.assertEqual(before, (path.read_bytes(), settings(self.home).read_bytes()))
+        self.run_child("migrate", path)
+
+    def test_exit_between_vaults_then_finish_and_reopen(self):
+        path = legacy_profile(self.home, custom=True)
+        self.run_child("rotate", path, expected=INTERRUPTED)
+        self.assertIn(b"ROTATION=", settings(self.home).read_bytes())
+        self.run_child("recover_rotation", path)
+        self.run_child("recover_rotation", path)
+
     def test_exit_before_replace_then_retry(self):
         path = legacy_profile(self.home, custom=True)
         before = path.read_bytes()
@@ -196,7 +251,8 @@ class Migration(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] in ("migrate", "reject", "before", "after", "reopen"):
+    if len(sys.argv) == 3 and sys.argv[1] in (
+            "migrate", "reject", "before", "after", "reopen", "wrong_folder", "rotate", "recover_rotation"):
         child(sys.argv[1], Path(sys.argv[2]))
     else:
         unittest.main()

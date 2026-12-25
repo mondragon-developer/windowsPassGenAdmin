@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>SecurePass - Offline Password Manager</title>
   <link rel="icon" href="icon.png" type="image/png">
-  <link rel="stylesheet" href="styles.css?v=7">
+  <link rel="stylesheet" href="styles.css?v=8">
 </head>
 <body>
   <div id="app" class="neon-theme">
@@ -131,7 +131,8 @@
         <input id="currentPinInput" class="pin-field" type="password" placeholder="Current passphrase or PIN" autocomplete="current-password">
         <input id="newPinInput" class="pin-field" type="password" placeholder="New passphrase (15–256)" autocomplete="new-password">
         <input id="repeatPinInput" class="pin-field" type="password" placeholder="Repeat new passphrase" autocomplete="new-password">
-        <button id="changePinSubmit" class="btn-primary">Re-encrypt active vault</button>
+        <ul id="vaultPlan" aria-live="polite"></ul>
+        <button id="changePinSubmit" class="btn-primary">Review vaults</button>
         <button id="closePinModal" class="btn-secondary">Cancel</button>
         <p id="changePinError" class="error" style="display:none;"></p>
       </div>
@@ -144,7 +145,7 @@
 
         <div class="path-guide">
           <p><strong>Where should we save your passwords?</strong></p>
-          <p style="font-size: 12px; margin: 10px 0; opacity: 0.8;">Choose a .vault, .txt or .enc file in your home folder. This switches vaults without moving entries.</p>
+          <p style="font-size: 12px; margin: 10px 0; opacity: 0.8;">Choose a .vault, .txt or .enc file in your home folder. Switching registers this vault for future passphrase changes. Only select working files, never your backup.</p>
         </div>
 
         <div class="path-input-section">
@@ -154,6 +155,15 @@
             <button id="browsePathBtn" type="button" class="btn-browse">📂 Browse</button>
           </div>
           <p style="font-size: 11px; margin-top: 8px; opacity: 0.7;">💡 Click Browse to select a folder, then change the filename if you want</p>
+        </div>
+
+        <label class="checkbox-label">
+          <input id="adoptVault" type="checkbox"> Re-encrypt a separate 1.2.1 vault with my current phrase
+        </label>
+        <div id="adoptFields" hidden>
+          <p>This replaces the selected encrypted file. Make a secure backup first.</p>
+          <input id="adoptPrevious" type="password" class="pin-field" placeholder="Separate vault’s previous phrase" autocomplete="off">
+          <input id="adoptCurrent" type="password" class="pin-field" placeholder="Confirm current master phrase" autocomplete="off">
         </div>
 
         <!-- Path validation info -->
@@ -202,11 +212,11 @@
           <input id="editUsername" type="text" class="input-field" placeholder="user@example.com">
         </div>
         <div class="form-group">
-          <label>Password</label>
-          <div class="path-input-row">
-            <input id="editPassword" autocomplete="off" type="password" class="input-field" placeholder="password">
-            <button id="editPwToggle" type="button" class="btn-small">👁️ Show</button>
-          </div>
+          <label class="checkbox-label">
+            <input id="replacePassword" type="checkbox"> Replace password (visible while editing)
+          </label>
+          <textarea id="editPassword" hidden autocomplete="off" spellcheck="false" rows="3"
+            aria-label="New password" class="textarea-output" placeholder="New password"></textarea>
         </div>
         <div class="path-buttons">
           <button id="editSubmit" class="btn-primary">💾 Save Changes</button>
@@ -233,6 +243,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=10"></script>
+  <script src="app.js?v=11"></script>
 </body>
 </html>

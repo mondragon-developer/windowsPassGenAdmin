@@ -61,14 +61,15 @@ class SessionStore:
                                for s in self._sessions.values())
                 self._schedule(deadline - now)
 
-    def access(self, token, profile):
+    def access(self, token, profile, *, touch=True):
         with self._lock:
             now = monotonic()
             session = self._sessions.get(token)
             if not session or session.expired(now) or session.profile != profile:
                 self.revoke(token)
                 return None
-            session.last_activity = now
+            if touch:
+                session.last_activity = now
             return session
 
     def revoke(self, token):

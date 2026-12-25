@@ -12,8 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 INPUTS = [
     "app.py", "requirements.txt", "requirements-build.txt",
     "src/__init__.py", "src/cli.py", "src/gui.py", "src/password_utils.py",
-    "src/sessions.py", "src/vault.py", "src/web_app.py",
+    "src/rotation.py", "src/sessions.py", "src/vault.py", "src/web_app.py",
     "web/app.js", "web/index.html", "web/styles.css", "web/icon.png", "web/icon.ico",
+    "tests/browser_native.py", "tests/browser.txt",
     "tests/test_migration.py", "tests/test_security.py", "tests/packaged_migration.py",
 ]
 
@@ -43,7 +44,15 @@ def main():
         run("-m", "unittest", "discover", "-s", "tests", "-v")
         run("-m", "PyInstaller", "--noconfirm", "--onefile", "--noconsole", "--add-data", "web:web",
             "--hidden-import", "tkinter", "--name", "SecurePass", "app.py")
-        run("tests/packaged_migration.py", "dist/SecurePass.exe" if os.name == "nt" else "dist/SecurePass")
+        binary = "dist/SecurePass.exe" if os.name == "nt" else "dist/SecurePass"
+        run("tests/packaged_migration.py", binary)
+        if "--browser" in sys.argv[1:]:
+            run("-m", "pip", "install", "--disable-pip-version-check", "--no-input",
+                "--require-hashes", "-r", "tests/browser.txt")
+            run("-m", "pip", "check")
+            if not shutil.which("chromium"):
+                run("-m", "playwright", "install", "--only-shell", "chromium")
+            run("tests/browser_native.py", binary)
     print("PASS: source, interrupted migration, restore and packaged restart on", platform.system())
 
 
