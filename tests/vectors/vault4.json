@@ -1,0 +1,277 @@
+{
+ "format": "VAULT4",
+ "invalid": [
+  {
+   "error": "authenticate",
+   "file": "W1ZBVUxUNF0AAAEoeyJrZXlfaWQiOiI5YTJmYjlkMzgxNWQ4MGIwMjM3OGM5MDMyNTc3YmRlMSIsInJldmlzaW9uIjoxLCJzbG90Ijp7ImtkZiI6ImFyZ29uMmlkIiwibSI6MTk0NTYsIm5vbmNlIjoiZHlaM0RuV1Axc1I3d2dydSIsInAiOjEsInNhbHQiOiIvNFBHdmxiZk1IR2RjaHBPMzdtNTNBPT0iLCJ0IjoyLCJ3cmFwcGVkIjoiVmpnZEtVV2YyWTZFK0h6K0pZVGNzT0ZYK1ZoaE1QTzdtQ1lHZWRBNlVmLzFlZmgrMFJLdkRxVWs3VVFOMXQ1OCJ9LCJ2Ijo0LCJ2YXVsdF9pZCI6IjA3NzIwMGNhZjY0ZjM3YzlmYWM0MWUxNDgyZDZhMDczIn1KWIoKbwmzwbCGrycNhQDctLlfGwiIhZBoKIL1alnHWyyy2IFhCJ9SFPusJP8Z8guO+mcmX/ObSL5PAoZNp71Eon7ElpxBZqdJNA==",
+   "name": "wrong-passphrase",
+   "passphrase": "cobalt meadow pebble evening"
+  },
+  {
+   "error": "authenticate",
+   "file": "W1ZBVUxUNF0AAAEoeyJrZXlfaWQiOiI5YTJmYjlkMzgxNWQ4MGIwMjM3OGM5MDMyNTc3YmRlMSIsInJldmlzaW9uIjoxLCJzbG90Ijp7ImtkZiI6ImFyZ29uMmlkIiwibSI6MTk0NTYsIm5vbmNlIjoiZHlaM0RuV1Axc1I3d2dydSIsInAiOjEsInNhbHQiOiIvNFBHdmxiZk1IR2RjaHBPMzdtNTNBPT0iLCJ0IjoyLCJ3cmFwcGVkIjoiVmpnZEtVV2YyWTZFK0h6K0pZVGNzT0ZYK1ZoaE1QTzdtQ1lHZWRBNlVmLzFlZmgrMFJLdkRxVWs3VVFOMXQ1OCJ9LCJ2Ijo0LCJ2YXVsdF9pZCI6IjA3NzIwMGNhZjY0ZjM3YzlmYWM0MWUxNDgyZDZhMDczIn1KWIoKbwmzwbCGrycNhQDctLlfGwiIhZBoKIL1alnHWyyy2IFhCJ9SFPusJP8Z8guO+mcmX/ObSL5PAoZNp71Eon7ElpxBZqdJNQ==",
+   "name": "ciphertext-bit-flipped",
+   "passphrase": "pelican lantern canyon frost"
+  },
+  {
+   "error": "authenticate",
+   "file": "W1ZBVUxUNF0AAAEoeyJrZXlfaWQiOiI5YTJmYjlkMzgxNWQ4MGIwMjM3OGM5MDMyNTc3YmRlMSIsInJldmlzaW9uIjoyLCJzbG90Ijp7ImtkZiI6ImFyZ29uMmlkIiwibSI6MTk0NTYsIm5vbmNlIjoiZHlaM0RuV1Axc1I3d2dydSIsInAiOjEsInNhbHQiOiIvNFBHdmxiZk1IR2RjaHBPMzdtNTNBPT0iLCJ0IjoyLCJ3cmFwcGVkIjoiVmpnZEtVV2YyWTZFK0h6K0pZVGNzT0ZYK1ZoaE1QTzdtQ1lHZWRBNlVmLzFlZmgrMFJLdkRxVWs3VVFOMXQ1OCJ9LCJ2Ijo0LCJ2YXVsdF9pZCI6IjA3NzIwMGNhZjY0ZjM3YzlmYWM0MWUxNDgyZDZhMDczIn1KWIoKbwmzwbCGrycNhQDctLlfGwiIhZBoKIL1alnHWyyy2IFhCJ9SFPusJP8Z8guO+mcmX/ObSL5PAoZNp71Eon7ElpxBZqdJNA==",
+   "name": "revision-rewritten",
+   "passphrase": "pelican lantern canyon frost"
+  },
+  {
+   "error": "authenticate",
+   "file": "W1ZBVUxUNF0AAAEoeyJrZXlfaWQiOiI5YTJmYjlkMzgxNWQ4MGIwMjM3OGM5MDMyNTc3YmRlMSIsInJldmlzaW9uIjoxLCJzbG90Ijp7ImtkZiI6ImFyZ29uMmlkIiwibSI6MTk0NTYsIm5vbmNlIjoiZHlaM0RuV1Axc1I3d2dydSIsInAiOjEsInNhbHQiOiIvNFBHdmxiZk1IR2RjaHBPMzdtNTNBPT0iLCJ0IjoyLCJ3cmFwcGVkIjoiVmpnZEtVV2YyWTZFK0h6K0pZVGNzT0ZYK1ZoaE1QTzdtQ1lHZWRBNlVmLzFlZmgrMFJLdkRxVWs3VVFOMXQ1OCJ9LCJ2Ijo0LCJ2YXVsdF9pZCI6IjA3NzIwMGNhZjY0ZjM3YzlmYWM0MWUxNDgyZDZhMDczIn1KWIoKbwmzwbCGrycNhQDctLlfGwiIhZBoKIL1alnHWyyy2IFhCJ9SFPusJP8Z8guO+mcmX/ObSL5PAoZNp71Eon7Elpw=",
+   "name": "truncated",
+   "passphrase": "pelican lantern canyon frost"
+  },
+  {
+   "error": "invalid",
+   "file": "W1ZBVUxUNF0AAAAAeyJrZXlfaWQiOiI5YTJmYjlkMzgxNWQ4MGIwMjM3OGM5MDMyNTc3YmRlMSIsInJldmlzaW9uIjoxLCJzbG90Ijp7ImtkZiI6ImFyZ29uMmlkIiwibSI6MTk0NTYsIm5vbmNlIjoiZHlaM0RuV1Axc1I3d2dydSIsInAiOjEsInNhbHQiOiIvNFBHdmxiZk1IR2RjaHBPMzdtNTNBPT0iLCJ0IjoyLCJ3cmFwcGVkIjoiVmpnZEtVV2YyWTZFK0h6K0pZVGNzT0ZYK1ZoaE1QTzdtQ1lHZWRBNlVmLzFlZmgrMFJLdkRxVWs3VVFOMXQ1OCJ9LCJ2Ijo0LCJ2YXVsdF9pZCI6IjA3NzIwMGNhZjY0ZjM3YzlmYWM0MWUxNDgyZDZhMDczIn1KWIoKbwmzwbCGrycNhQDctLlfGwiIhZBoKIL1alnHWyyy2IFhCJ9SFPusJP8Z8guO+mcmX/ObSL5PAoZNp71Eon7ElpxBZqdJNA==",
+   "name": "header-length-zero",
+   "passphrase": "pelican lantern canyon frost"
+  },
+  {
+   "error": "invalid",
+   "file": "W1ZBVUxUM10AAAEoeyJrZXlfaWQiOiI5YTJmYjlkMzgxNWQ4MGIwMjM3OGM5MDMyNTc3YmRlMSIsInJldmlzaW9uIjoxLCJzbG90Ijp7ImtkZiI6ImFyZ29uMmlkIiwibSI6MTk0NTYsIm5vbmNlIjoiZHlaM0RuV1Axc1I3d2dydSIsInAiOjEsInNhbHQiOiIvNFBHdmxiZk1IR2RjaHBPMzdtNTNBPT0iLCJ0IjoyLCJ3cmFwcGVkIjoiVmpnZEtVV2YyWTZFK0h6K0pZVGNzT0ZYK1ZoaE1QTzdtQ1lHZWRBNlVmLzFlZmgrMFJLdkRxVWs3VVFOMXQ1OCJ9LCJ2Ijo0LCJ2YXVsdF9pZCI6IjA3NzIwMGNhZjY0ZjM3YzlmYWM0MWUxNDgyZDZhMDczIn1KWIoKbwmzwbCGrycNhQDctLlfGwiIhZBoKIL1alnHWyyy2IFhCJ9SFPusJP8Z8guO+mcmX/ObSL5PAoZNp71Eon7ElpxBZqdJNA==",
+   "name": "vault3-prefix",
+   "passphrase": "pelican lantern canyon frost"
+  },
+  {
+   "error": "invalid",
+   "file": "W1ZBVUxUNF0AAAE+eyJrZXlfaWQiOiAiOWEyZmI5ZDM4MTVkODBiMDIzNzhjOTAzMjU3N2JkZTEiLCAicmV2aXNpb24iOiAxLCAic2xvdCI6IHsia2RmIjogImFyZ29uMmlkIiwgIm0iOiAxOTQ1NiwgIm5vbmNlIjogImR5WjNEbldQMXNSN3dncnUiLCAicCI6IDEsICJzYWx0IjogIi80UEd2bGJmTUhHZGNocE8zN201M0E9PSIsICJ0IjogMiwgIndyYXBwZWQiOiAiVmpnZEtVV2YyWTZFK0h6K0pZVGNzT0ZYK1ZoaE1QTzdtQ1lHZWRBNlVmLzFlZmgrMFJLdkRxVWs3VVFOMXQ1OCJ9LCAidiI6IDQsICJ2YXVsdF9pZCI6ICIwNzcyMDBjYWY2NGYzN2M5ZmFjNDFlMTQ4MmQ2YTA3MyJ9SliKCm8Js8Gwhq8nDYUA3LS5XxsIiIWQaCiC9WpZx1ssstiBYQifUhT7rCT/GfILjvpnJl/zm0i+TwKGTae9RKJ+xJacQWanSTQ=",
+   "name": "header-not-canonical",
+   "passphrase": "pelican lantern canyon frost"
+  },
+  {
+   "error": "settings",
+   "file": "W1ZBVUxUNF0AAAEweyJrZXlfaWQiOiI5YTJmYjlkMzgxNWQ4MGIwMjM3OGM5MDMyNTc3YmRlMSIsInJldmlzaW9uIjoxLCJzbG90Ijp7ImtkZiI6ImFyZ29uMmlkIiwibSI6MTA5OTUxMTYyNzc3Niwibm9uY2UiOiJkeVozRG5XUDFzUjd3Z3J1IiwicCI6MSwic2FsdCI6Ii80UEd2bGJmTUhHZGNocE8zN201M0E9PSIsInQiOjIsIndyYXBwZWQiOiJWamdkS1VXZjJZNkUrSHorSllUY3NPRlgrVmhoTVBPN21DWUdlZEE2VWYvMWVmaCswUkt2RHFVazdVUU4xdDU4In0sInYiOjQsInZhdWx0X2lkIjoiMDc3MjAwY2FmNjRmMzdjOWZhYzQxZTE0ODJkNmEwNzMifUpYigpvCbPBsIavJw2FANy0uV8bCIiFkGgogvVqWcdbLLLYgWEIn1IU+6wk/xnyC476ZyZf85tIvk8Chk2nvUSifsSWnEFmp0k0",
+   "name": "memory-too-large",
+   "passphrase": "pelican lantern canyon frost"
+  },
+  {
+   "error": "settings",
+   "file": "W1ZBVUxUNF0AAAEoeyJrZXlfaWQiOiI5YTJmYjlkMzgxNWQ4MGIwMjM3OGM5MDMyNTc3YmRlMSIsInJldmlzaW9uIjoxLCJzbG90Ijp7ImtkZiI6ImFyZ29uMmlkIiwibSI6MTk0NTYsIm5vbmNlIjoiZHlaM0RuV1Axc1I3d2dydSIsInAiOjEsInNhbHQiOiIvNFBHdmxiZk1IR2RjaHBPMzdtNTNBPT0iLCJ0IjoxLCJ3cmFwcGVkIjoiVmpnZEtVV2YyWTZFK0h6K0pZVGNzT0ZYK1ZoaE1QTzdtQ1lHZWRBNlVmLzFlZmgrMFJLdkRxVWs3VVFOMXQ1OCJ9LCJ2Ijo0LCJ2YXVsdF9pZCI6IjA3NzIwMGNhZjY0ZjM3YzlmYWM0MWUxNDgyZDZhMDczIn1KWIoKbwmzwbCGrycNhQDctLlfGwiIhZBoKIL1alnHWyyy2IFhCJ9SFPusJP8Z8guO+mcmX/ObSL5PAoZNp71Eon7ElpxBZqdJNA==",
+   "name": "iterations-too-low",
+   "passphrase": "pelican lantern canyon frost"
+  }
+ ],
+ "valid": [
+  {
+   "content_key": "45f22b9a4b7d3ee868016d1b5f4d16eba66ec0979d259798e02fd805edcdddef",
+   "entries": [
+    {
+     "id": "4796c525a80963dfe90fd53d3b4b5eb0",
+     "password": "amber-Falcon-41!",
+     "site": "mail.example.invalid",
+     "updated": 1700000000,
+     "username": "first-user"
+    },
+    {
+     "id": "1e8d33b65234ed493b6a46cbd7d79779",
+     "password": "quiet-Harbor-72?",
+     "site": "shop.example.invalid",
+     "updated": 1700000001,
+     "username": "second-user"
+    }
+   ],
+   "file": "W1ZBVUxUNF0AAAEoeyJrZXlfaWQiOiJmNmEwYWRkN2JlNmY2Yjc5NjFiMDM2ZmYzYmM2MzlhMCIsInJldmlzaW9uIjoxLCJzbG90Ijp7ImtkZiI6ImFyZ29uMmlkIiwibSI6NjU1MzYsIm5vbmNlIjoiTGxtUUk3NzVXazlZanVaZyIsInAiOjEsInNhbHQiOiJ1WlFiZUoxU3hKa0JycTRiZTROV0VRPT0iLCJ0IjozLCJ3cmFwcGVkIjoiTkw1U2ZOUDEyalVMb3djNVdSTHRqZGlwR1JtMGdDSlpmejdpSFpxZEVWOEdod0tnQTMrYXFBMzIvMndnQmZDRiJ9LCJ2Ijo0LCJ2YXVsdF9pZCI6IjJlYWU3ZmVkNWQ4Y2U1NjlkYzZhNjAwNjUyN2Y1YjYyIn0uPUfVceQZmQtroyiNWvxok4AzdEIq0jjC5ZEiNSHxf7TBcvT/EncSRdT6rtcadzL0yCfMGV+txdhJDNjz+eti9E34jEn4H5XO6bm2/NR7KdOVJPfbmarHhGfy1BlEMdWbLJcC4PEaGIDMy3aykBndOMYRR0w+XKQz54SVenAFGXePTwqS2UucN4QnCi4CkZJCplI4ZGcaGq8VpMpkKXqQawmlPdmHxBuoH01Dv1KyhgO/9akfvngRTqf4DxV2mJBDwncmgF7fiX+KM9zurmVAmk3aRupqUxFy4HXqBtcAWdMPmTYPS4Yvm7RXkW89O+6CBXzDo0Qi4xm101Qxkma3SnoFueOrS1ykn2yhkkemw5MSp6X+V+uvzCKTq+tLNOAuLWQc0Z6HXpXey9H9CSuIozBVCCNUZk6Em+CmHk4FNCfIddF4ldI3DDCdOQdgRtxNddr7ZOyzb05/zitmiq0HZkNGdXxgrWR2Rmd82bYnew==",
+   "key_id": "f6a0add7be6f6b7961b036ff3bc639a0",
+   "master_key": "9d7d82b4cdf6b4bfb8ecab2ceb81cd8eee1750be4cdcf3330df250a18f9a90fe",
+   "name": "default-params",
+   "params": {
+    "m": 65536,
+    "p": 1,
+    "t": 3
+   },
+   "passphrase": "pelican lantern canyon frost",
+   "passphrase_variants": [],
+   "revision": 1,
+   "server_auth": "df5e79b4a2c235a52797205362f6eed67a88f48b98f695f7e4a766890dcb1a8c",
+   "slot_key": "37c257db820b817d364dc2c27d2d6935435f2478b6868f99149691982588176d",
+   "steps": [
+    {
+     "entries": [
+      {
+       "id": "4796c525a80963dfe90fd53d3b4b5eb0",
+       "password": "amber-Falcon-41!",
+       "site": "mail.example.invalid",
+       "updated": 1700000000,
+       "username": "first-user"
+      },
+      {
+       "id": "1e8d33b65234ed493b6a46cbd7d79779",
+       "password": "quiet-Harbor-72?",
+       "site": "shop.example.invalid",
+       "updated": 1700000001,
+       "username": "second-user"
+      },
+      {
+       "id": "b9bc99d2ef7d2777f6df4a88654f6de3",
+       "password": "silver-Orchard-93#",
+       "site": "forum.example.invalid",
+       "updated": 1700000002,
+       "username": "third-user"
+      }
+     ],
+     "file": "W1ZBVUxUNF0AAAEoeyJrZXlfaWQiOiJmNmEwYWRkN2JlNmY2Yjc5NjFiMDM2ZmYzYmM2MzlhMCIsInJldmlzaW9uIjoyLCJzbG90Ijp7ImtkZiI6ImFyZ29uMmlkIiwibSI6NjU1MzYsIm5vbmNlIjoiTGxtUUk3NzVXazlZanVaZyIsInAiOjEsInNhbHQiOiJ1WlFiZUoxU3hKa0JycTRiZTROV0VRPT0iLCJ0IjozLCJ3cmFwcGVkIjoiTkw1U2ZOUDEyalVMb3djNVdSTHRqZGlwR1JtMGdDSlpmejdpSFpxZEVWOEdod0tnQTMrYXFBMzIvMndnQmZDRiJ9LCJ2Ijo0LCJ2YXVsdF9pZCI6IjJlYWU3ZmVkNWQ4Y2U1NjlkYzZhNjAwNjUyN2Y1YjYyIn0fyfH9piPrT/yjV83dBmO8COCM1hZ+F6enaOIrENjRNpsOo8q83KTeFao8vXDR5xP34O02lCqh+eif8qHwxIHdlT8hawNGLWi84upAX2udJ2cII1Q5IJ9UnLdJhyapfcuUGN60wwWpBSU6qr7osl9BxyitJKFzZpcr63n7K+UhROSzb5mCiCfT+iejsVeFMJdRrSG5X7rr4ThcPXXge902EtvoKVyc2SOxN8VLb7jlthZA+lXELWoR3bqZNae5WwyO61KWFzTokPaVi0kUj0NCHMwiMCG85jp/ZLlYfjS1TBZCV9/7jadFSsRrj9/72s1LIrcPAdPaj99rEt06tdQi2h4yGZPvXr3w4eXMh40dxasM3koP6AXJAKwyb1dQiyNe6mBHJy5OpR0nmRpJngyEHouvef8MFvzV2TagGagVdq3LWD4CHxZ0hslBpK9XHWOOoM0xJ/GH7A2N/WRMjaa4ebD4wWHzP5g7vSRgJNmPxeJnnh+I//2akVvERV5XksNTV6/q0UAl1Oog37P9cz5rceBLuRX6OT8qZXK513QZdQ0ds+GvpwOVyQPaA6EmOIgP3NkWsdozpo9YkL1tPaZXU6hptXd7Ay6q53XcFwLIucWWPvOYu6A1020+3V4VeCZ5w3iOB2mXyi2GLLF4VlItGBaS5//c5mfeXVxYK4GFwDmo5CWRYA==",
+     "key_id": "f6a0add7be6f6b7961b036ff3bc639a0",
+     "master_key": "9d7d82b4cdf6b4bfb8ecab2ceb81cd8eee1750be4cdcf3330df250a18f9a90fe",
+     "op": "save",
+     "passphrase": "pelican lantern canyon frost",
+     "revision": 2,
+     "server_auth": "df5e79b4a2c235a52797205362f6eed67a88f48b98f695f7e4a766890dcb1a8c"
+    },
+    {
+     "entries": [
+      {
+       "id": "4796c525a80963dfe90fd53d3b4b5eb0",
+       "password": "amber-Falcon-41!",
+       "site": "mail.example.invalid",
+       "updated": 1700000000,
+       "username": "first-user"
+      },
+      {
+       "id": "1e8d33b65234ed493b6a46cbd7d79779",
+       "password": "quiet-Harbor-72?",
+       "site": "shop.example.invalid",
+       "updated": 1700000001,
+       "username": "second-user"
+      },
+      {
+       "id": "b9bc99d2ef7d2777f6df4a88654f6de3",
+       "password": "silver-Orchard-93#",
+       "site": "forum.example.invalid",
+       "updated": 1700000002,
+       "username": "third-user"
+      }
+     ],
+     "file": "W1ZBVUxUNF0AAAEoeyJrZXlfaWQiOiJmNmEwYWRkN2JlNmY2Yjc5NjFiMDM2ZmYzYmM2MzlhMCIsInJldmlzaW9uIjozLCJzbG90Ijp7ImtkZiI6ImFyZ29uMmlkIiwibSI6NjU1MzYsIm5vbmNlIjoiK21wWkhZTmM4a3lPV29RYyIsInAiOjEsInNhbHQiOiJXVVRkeUZaRkxHdFI2YmRNN0N5SWRnPT0iLCJ0IjozLCJ3cmFwcGVkIjoiMFJhYzladDI5blB4Q2VlaUdjMlJTSmZBZkxhRy9tWmxFWjhXTE1pVmZHbTJCR0JSNGJFbUFzL3h3dmwyeThWVCJ9LCJ2Ijo0LCJ2YXVsdF9pZCI6IjJlYWU3ZmVkNWQ4Y2U1NjlkYzZhNjAwNjUyN2Y1YjYyIn1FYHImP/3omIQUlHYKbcTEKP8rj46xmk44nvMXANOSnflsJ/SZ+2S0Dro2rZ0p1kkemB4TArOAQXAxN0lhidvtpNlsBwkNhxrxp2u1inLHMl7CjIWnD9huw0ByJZkVT31TtQMn/u3hrpMwJVX40oDaukHLVYlPToTtJ7fXLIKXyc0vl8qWTr4wCtfbG/KPNJEyx1Qob0MuJZQjDTUWcQLyFmMETBky+QbdvSwyCfAw8+iLrNkO+6B1kmiB/B6y9vWEeVSZn6JJoE9uclo3xyQnoEJ93GMrf2+yGwrY+M1fnVoeIoxc4hC/N2tZPNMeTX6ogYdrqGMN3uveDAO+3id+z0ZFRiwe3TKUNTfjglHwyd9kEegKKVo/s72SYRHN7kzVwuTPJsUiDatELpo8LtcPaZ5DsA7YcybnXi9lyp8QGsTbXB5UlmuH9I0T+xwKt+QPxJ7KHsT0DsZ6vtFO4dUSRpACM1exJMv2ljCxPDroTqU+Dsjhr1KkBtJw1FgCTsvtiJHLmW2rPsv6s4TCXRZ9Jpo7GUPAhmIso68FozRfzUSDYNU0xdVtxifJ2HtJcwR3E2cq3Kok/VA4w3qF2bB1n9kovlcD2YzAa+N11UkiOP6cFbjDBmYfHKrbpaCs2cz0urCIn3eH5knd7mXlXRTuLzzlJdTMm1neYWZllMJT8oOJ9Wexqw==",
+     "key_id": "f6a0add7be6f6b7961b036ff3bc639a0",
+     "master_key": "9d7d82b4cdf6b4bfb8ecab2ceb81cd8eee1750be4cdcf3330df250a18f9a90fe",
+     "op": "change_passphrase",
+     "passphrase": "cobalt meadow pebble evening",
+     "revision": 3,
+     "server_auth": "df5e79b4a2c235a52797205362f6eed67a88f48b98f695f7e4a766890dcb1a8c"
+    },
+    {
+     "entries": [
+      {
+       "id": "4796c525a80963dfe90fd53d3b4b5eb0",
+       "password": "amber-Falcon-41!",
+       "site": "mail.example.invalid",
+       "updated": 1700000000,
+       "username": "first-user"
+      },
+      {
+       "id": "1e8d33b65234ed493b6a46cbd7d79779",
+       "password": "quiet-Harbor-72?",
+       "site": "shop.example.invalid",
+       "updated": 1700000001,
+       "username": "second-user"
+      },
+      {
+       "id": "b9bc99d2ef7d2777f6df4a88654f6de3",
+       "password": "silver-Orchard-93#",
+       "site": "forum.example.invalid",
+       "updated": 1700000002,
+       "username": "third-user"
+      }
+     ],
+     "file": "W1ZBVUxUNF0AAAEoeyJrZXlfaWQiOiJkNDBkZGQzZGM0ZTg4MjA3NGUwNTZjYTNkYTYxODExNiIsInJldmlzaW9uIjo0LCJzbG90Ijp7ImtkZiI6ImFyZ29uMmlkIiwibSI6NjU1MzYsIm5vbmNlIjoiNjhNdHRhUjVwWFBxQlpXVyIsInAiOjEsInNhbHQiOiJ3NmVGNFh2TjZ0aDJ0MFdOaXhubU13PT0iLCJ0IjozLCJ3cmFwcGVkIjoiaUJQUEtQTEFZNEtyaFNGOXJvYXhNcHMyV1R5WllGRm1iOVBueFBGQkEvTU5iVGVNNnpmanRhZU0zNkIvMmZpVSJ9LCJ2Ijo0LCJ2YXVsdF9pZCI6IjJlYWU3ZmVkNWQ4Y2U1NjlkYzZhNjAwNjUyN2Y1YjYyIn1Z5M1d3EErglwCuT+3PWqxHqSnAOBjfZeRuQJwMlkA0CCJHc4J99B1fOR4dMpsHtfOi7Cf+FG7xhmGv0yACmI4ltNLUAZYVMgcxOiWgcjH436O/CyUiUOnVsJdGg71vkVAvv9vkML0Nti8DTgY5tDWqHGz185/xivX0oB69F1uM/fYprAb8rYPLCLPlp9x0nhIjK4pyGbGhTBy2BZYEGsbl8P8znqriEHD/qH0wbfUj9xX4mDbU4eFHZNrjXsuLaeRsF+OJ9oZw/V5UtPMqU8EjxnppWtFam4/5O3s9UF/SsNYopwDfE7iwvK/YXspN4ZKxknQA6cN+5xd576KAt+Ka5oJRzCiKBGacq4YAUmGGXa3v2p2NXtLN4eeQv04Jnr4tpZ0jzqs0JbOFk0qbd3D505HbecFc5zJ4UD8jJ5UlAVZOfudHgYcUkbFzg/xFJONVY9zYIMgCiCo2xo0iVYpg8lrUz+k9u2ma+HeAWqBq7A1j7BRTh43le2Rhs6hXJ1ECsxAbp4OfWdLzGrLhfMJcRdYNUxruPPc6ovPojWoqCTD3MXHHKAYJxAQCMTEqaE6MUaGGQIILuPsWfxcpP1o64+yDDCVK1CAojQdbyOZNKoGCSsL9on3ENJeFDE38oUEV6OYhKvUumlwL/lzSjcA3mYnd+GaDE3BDSQIk487L/MHFniZHA==",
+     "key_id": "d40ddd3dc4e882074e056ca3da618116",
+     "master_key": "b01010ea486e2c529e6b4d4875f27b1b205db948e59e6a2c988ed39ca631308a",
+     "op": "rotate",
+     "passphrase": "cobalt meadow pebble evening",
+     "revision": 4,
+     "server_auth": "14533f239a7828bfd4c51c1fbdd27121a87fc736d2507de10c8e87cfd6270187"
+    }
+   ],
+   "vault_id": "2eae7fed5d8ce569dc6a6006527f5b62"
+  },
+  {
+   "content_key": "f5d0fc4affa9d96c46383615a74c308073223b062a670bb37ee51ba915a90fa0",
+   "entries": [
+    {
+     "id": "929a53dad88ad0dcdfcdf22f3d586078",
+     "password": "  \u00e1<&\"\u20bf, test  ",
+     "site": "accents.example.invalid",
+     "updated": 1700000000,
+     "username": "first-user"
+    },
+    {
+     "id": "3563c3d356ba1c009c393cda9ac53569",
+     "password": "plain-Password-15",
+     "site": "emoji.example.invalid",
+     "updated": 1700000001,
+     "username": "second-user-\ud83d\udd11"
+    }
+   ],
+   "file": "W1ZBVUxUNF0AAAEoeyJrZXlfaWQiOiIyNzFmYTZjOGNiZDFlZGE3MmQyYjY0YWRjZWMzMTFhMSIsInJldmlzaW9uIjoxLCJzbG90Ijp7ImtkZiI6ImFyZ29uMmlkIiwibSI6MTk0NTYsIm5vbmNlIjoiQmFrMU1CREtyU1pJLy9nNCIsInAiOjEsInNhbHQiOiJUR0F5UEJLUHBTWTFkdDNCV29iNU9nPT0iLCJ0IjoyLCJ3cmFwcGVkIjoiZGU3MmhJb3ZKdmNwK0R0dlMrNy9DTlk3YThWa1grbkp4cGFHSisxWFFtcFovN093blJEZWZMMmhjUUxsdG92VSJ9LCJ2Ijo0LCJ2YXVsdF9pZCI6IjIxYWQxZTAzODIzN2IwOTdhZTczNDBhYTE5OTlhODVhIn1PQ91OCAG8tzW9BILWBoNaEuRkMXvKjVyVCBr9w7fYZJ36cct2Qae29d1ntF/u09fHY6C51oZPpT+gPe6uVS6PZuViFNyfoLlQeGvPmeqgDLGKrez3Zq3lvSWXXaQTRgo09dSPY0r+dkgKDfwSEtZoOE5TtcDGuhYCXGLJcthxfWVeYDBi9nmPgtLZ6driC6zfodM8W+nMIhJ0Y9cgROEvX1aG7VDSOuskt40AtEZmFyPHRIA2jd7niqsfnlLX5N+nDy0n762+r856v/mHMUKCBe5r2Qv9caB+IcNyjCjaYryjqvdQajYmir/iDo7gqXuQB8cVvmmEMkh21VSAinYsQEpIUdcSnFqCT0LWh0TNLsJDoWBPT1AYmMFUrpet829VvpRTqdCrX46MC1yea3GUVKggqOFsrdgG25ovIAx7eBkJuA6Tpq/koJ4NkoUvEYuHEqx1qitoHd2cWecoRpQFDvyiF5vzdY56WT/dm/HxxiEBhVfi8VXmhNVaC4k=",
+   "key_id": "271fa6c8cbd1eda72d2b64adcec311a1",
+   "master_key": "3c9f2fe07537a063166804e70cdb91296b01b21ba834f165918cfb0b648f95c5",
+   "name": "unicode",
+   "params": {
+    "m": 19456,
+    "p": 1,
+    "t": 2
+   },
+   "passphrase": "canci\u00f3n de cuna larga",
+   "passphrase_variants": [
+    "cancio\u0301n de cuna larga"
+   ],
+   "revision": 1,
+   "server_auth": "71176c93fa20f5aec27a46b096d931b50b3cc7833fce91442544682c06186b06",
+   "slot_key": "35aaed535591dd83c03fbcb4df00342062e9127068ea3acd1dc6b98c00852001",
+   "steps": [
+    {
+     "entries": [
+      {
+       "id": "3563c3d356ba1c009c393cda9ac53569",
+       "password": "plain-Password-15",
+       "site": "emoji.example.invalid",
+       "updated": 1700000001,
+       "username": "second-user-\ud83d\udd11"
+      },
+      {
+       "id": "929a53dad88ad0dcdfcdf22f3d586078",
+       "password": "  \u00e1<&\"\u20bf, test  ",
+       "site": "accents.example.invalid",
+       "updated": 1700000000,
+       "username": "first-user"
+      }
+     ],
+     "file": "W1ZBVUxUNF0AAAEoeyJrZXlfaWQiOiIyNzFmYTZjOGNiZDFlZGE3MmQyYjY0YWRjZWMzMTFhMSIsInJldmlzaW9uIjoyLCJzbG90Ijp7ImtkZiI6ImFyZ29uMmlkIiwibSI6MTk0NTYsIm5vbmNlIjoiQmFrMU1CREtyU1pJLy9nNCIsInAiOjEsInNhbHQiOiJUR0F5UEJLUHBTWTFkdDNCV29iNU9nPT0iLCJ0IjoyLCJ3cmFwcGVkIjoiZGU3MmhJb3ZKdmNwK0R0dlMrNy9DTlk3YThWa1grbkp4cGFHSisxWFFtcFovN093blJEZWZMMmhjUUxsdG92VSJ9LCJ2Ijo0LCJ2YXVsdF9pZCI6IjIxYWQxZTAzODIzN2IwOTdhZTczNDBhYTE5OTlhODVhIn2c2QvsoBKbK+xRw9c7TKO1tvEesIWtDD+MF/PL6jUcEHQnf7fUA3t1O6756qOqQSCbZFCM52d9/KzzFzlbGDkuauCvCVPNyR64cVh0mdIFkDPYRBYyA8RrtUddVWztwyO3QK9KhLQfeikoIQ/Ps2VvxtSSX/JcHkP7veQQ0q/JrS1prNFm9DkpbVmCI4GjEeQkADMQNSnfM2mjc6lujfrrvRQ+ND4dry6BxDzxNsx60wAa3fewaKitmlwRahjQgyCgPuJBZHmuzhSXsYA76exD4a/F5Hx4VIFgKQYkfLPNo+MtSV2z441FeEzv7svjyDKpKSWyBnOPRcoTtsCIAyoEasFjby6gCBy+qhu08Qb39mcxvsBw1/44DQtLkcU7TH7fTHg+YC4+Jvs0SKYWEIiuuPgE0DMHpUC9oCibm47V0ferEhAQP4imlw+Gwybc6VfpaAmELYz2VDjEJwVc70xtBQpFOLqPlUJDYMyag6Uqh4J7Ma2q5eMAiNVrw3I=",
+     "key_id": "271fa6c8cbd1eda72d2b64adcec311a1",
+     "master_key": "3c9f2fe07537a063166804e70cdb91296b01b21ba834f165918cfb0b648f95c5",
+     "op": "save",
+     "passphrase": "canci\u00f3n de cuna larga",
+     "revision": 2,
+     "server_auth": "71176c93fa20f5aec27a46b096d931b50b3cc7833fce91442544682c06186b06"
+    }
+   ],
+   "vault_id": "21ad1e038237b097ae7340aa1999a85a"
+  },
+  {
+   "content_key": "f5e768067a7ef99257cc1677aac36e6814e4ea18efb56b24a7a19c3606e6d0f3",
+   "entries": [],
+   "file": "W1ZBVUxUNF0AAAEoeyJrZXlfaWQiOiI5YTJmYjlkMzgxNWQ4MGIwMjM3OGM5MDMyNTc3YmRlMSIsInJldmlzaW9uIjoxLCJzbG90Ijp7ImtkZiI6ImFyZ29uMmlkIiwibSI6MTk0NTYsIm5vbmNlIjoiZHlaM0RuV1Axc1I3d2dydSIsInAiOjEsInNhbHQiOiIvNFBHdmxiZk1IR2RjaHBPMzdtNTNBPT0iLCJ0IjoyLCJ3cmFwcGVkIjoiVmpnZEtVV2YyWTZFK0h6K0pZVGNzT0ZYK1ZoaE1QTzdtQ1lHZWRBNlVmLzFlZmgrMFJLdkRxVWs3VVFOMXQ1OCJ9LCJ2Ijo0LCJ2YXVsdF9pZCI6IjA3NzIwMGNhZjY0ZjM3YzlmYWM0MWUxNDgyZDZhMDczIn1KWIoKbwmzwbCGrycNhQDctLlfGwiIhZBoKIL1alnHWyyy2IFhCJ9SFPusJP8Z8guO+mcmX/ObSL5PAoZNp71Eon7ElpxBZqdJNA==",
+   "key_id": "9a2fb9d3815d80b02378c9032577bde1",
+   "master_key": "e3787d76f5155bd141a312a7a20ef09416e300804e51c900fca6a301b4eba51f",
+   "name": "empty",
+   "params": {
+    "m": 19456,
+    "p": 1,
+    "t": 2
+   },
+   "passphrase": "pelican lantern canyon frost",
+   "passphrase_variants": [],
+   "revision": 1,
+   "server_auth": "c94e5be946837334344419186e74800fcbd2fd1ad4a9b3736b586fac92c39b5f",
+   "slot_key": "61d295d14af269a9dab2c2e05edec1f629182677165210257f2f172ce512bc0e",
+   "steps": [],
+   "vault_id": "077200caf64f37c9fac41e1482d6a073"
+  }
+ ],
+ "version": 1
+}
