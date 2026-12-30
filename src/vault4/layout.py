@@ -1,0 +1,138 @@
+"""VAULT4 bytes on disk: the framing of a file and its canonical JSON header."""
+import base64
+from dataclasses import dataclass
+import json
+import re
+
+from ..vault import VaultError
+from .entries import MAX_INT
+from .keys import NONCE_BYTES, SALT_BYTES, WRAPPED_BYTES, KdfParams
+
+PREFIX = b"[VAULT4]"
+MAX_BYTES = 16 * 1024 * 1024
+MAX_HEADER = 4096
+CONTENT_SALT_BYTES = 32
+TAG_BYTES = 16
+LENGTH_BYTES = 4
+START = len(PREFIX) + LENGTH_BYTES  # where the header begins
+HEADER_KEYS = {"v", "vault_id", "key_id", "revision", "slot"}
+SLOT_KEYS = {"kdf", "m", "t", "p", "salt", "nonce", "wrapped"}
+
+
+@dataclass(frozen=True)
+class Slot:
+    params: KdfParams
+    salt: bytes
+    nonce: bytes
+    wrapped: bytes
+
+
+@dataclass(frozen=True)
+class Header:
+    vault_id: str
+    key_id: str
+    revision: int
+    slot: Slot
+
+
+def _serialize(header):
+    slot, params = header.slot, header.slot.params
+    encoded = {name: base64.b64encode(getattr(slot, name)).decode("ascii") for name in ("salt", "nonce", "wrapped")}
+    value = {"v": 4, "vault_id": header.vault_id, "key_id": header.key_id, "revision": header.revision,
+             "slot": {"kdf": "argon2id", "m": params.memory_kib, "t": params.iterations, "p": params.lanes,
+                      **encoded}}
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("ascii")
+
+
+def _bytes(text, size):
+    value = base64.b64decode(text, validate=True)
+    if len(value) != size:
+        raise VaultError("Invalid vault.")
+    return value
+
+
+def _parse(raw):
+    if type(raw) is not bytes:
+        raise VaultError("Invalid vault.")
+    value = json.loads(raw)
+    slot = value["slot"]
+    version, revision = value["v"], value["revision"]
+    ids = (value["vault_id"], value["key_id"])
+    if (set(value) != HEADER_KEYS or set(slot) != SLOT_KEYS or slot["kdf"] != "argon2id"
+            or type(version) is not int or version != 4
+            or type(revision) is not int or not 1 <= revision <= MAX_INT
+            or not all(isinstance(i, str) and re.fullmatch("[0-9a-f]{32}", i) for i in ids)):
+        raise VaultError("Invalid vault.")
+    salt, nonce = _bytes(slot["salt"], SALT_BYTES), _bytes(slot["nonce"], NONCE_BYTES)
+    wrapped = _bytes(slot["wrapped"], WRAPPED_BYTES)
+    params = KdfParams(slot["m"], slot["t"], slot["p"]).check()
+    header = Header(*ids, revision, Slot(params, salt, nonce, wrapped))
+    # One spelling only: this refuses whitespace, key order, repeated keys, 1.0 for 1, escapes and UTF-16.
+    if _serialize(header) != raw:
+        raise VaultError("Invalid vault.")
+    return header
+
+
+def decode_header(raw):
+    try:
+        return _parse(raw)
+    except VaultError:  # a ValueError too, so keep its message
+        raise
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        raise VaultError("Invalid vault.") from None
+
+
+def encode_header(header):
+    """Return only bytes that decode_header reads back as the same header."""
+    try:
+        raw = _serialize(header)
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        raise VaultError("Invalid vault.") from None
+    if decode_header(raw) != header:
+        raise VaultError("Invalid vault.")
+    return raw
+
+
+def aad(header):
+    """The content's associated data: the file's first bytes, exactly as stored."""
+    return PREFIX + len(header).to_bytes(LENGTH_BYTES, "big") + header
+
+
+@dataclass(frozen=True)
+class Parts:
+    header: bytes
+    content_salt: bytes
+    nonce: bytes
+    ciphertext: bytes
+
+    @property
+    def aad(self):
+        return aad(self.header)
+
+
+def _check(parts):
+    fields = (parts.header, parts.content_salt, parts.nonce, parts.ciphertext)
+    if (not all(type(f) is bytes for f in fields)
+            or not 1 <= len(parts.header) <= MAX_HEADER
+            or len(parts.content_salt) != CONTENT_SALT_BYTES
+            or len(parts.nonce) != NONCE_BYTES
+            or len(parts.ciphertext) < TAG_BYTES
+            or START + sum(map(len, fields)) > MAX_BYTES):
+        raise VaultError("Invalid vault.")
+    return parts
+
+
+def pack(parts):
+    _check(parts)
+    return parts.aad + parts.content_salt + parts.nonce + parts.ciphertext
+
+
+def unpack(data):
+    if type(data) is not bytes or not data.startswith(PREFIX):
+        raise VaultError("Invalid vault.")
+    size = int.from_bytes(data[len(PREFIX):START], "big")
+    salt_at = START + size
+    nonce_at = salt_at + CONTENT_SALT_BYTES
+    text_at = nonce_at + NONCE_BYTES
+    # A short file gives short slices, which _check refuses.
+    return _check(Parts(data[START:salt_at], data[salt_at:nonce_at], data[nonce_at:text_at], data[text_at:]))
