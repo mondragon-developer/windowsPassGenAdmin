@@ -46,10 +46,16 @@ A JSON object with exactly these members:
 both levels, no whitespace, integers in plain decimal, and base64 in the standard
 alphabet with padding. A reader parses the header, checks it, writes it again from
 the values it decoded (re-encoding the base64 values from their bytes) and accepts
-the header only if the result equals the stored bytes. This single comparison
-refuses whitespace, another member order, a repeated member, `1.0` for `1`, an
-escaped character, another text encoding and base64 with spare bits set. A parser
-that is lenient about any of these is safe as long as the comparison is made.
+the header only if the result equals the stored bytes. The comparison refuses
+whitespace, another member order, a repeated member, an escaped character, another
+text encoding and base64 with spare bits set.
+
+The comparison and the type checks of section 3 are both required, because which
+of them refuses a given file depends on the language. A parser that keeps `1.0`
+apart from `1` (Python) writes it back as `1.0`, so there the integer check must
+refuse it; a parser that reads `1.0` as the integer 1 (JavaScript) writes back
+`1`, so there the comparison refuses it. An integer must also be tested as an
+exact, safe integer: 2^53 is refused.
 
 ## 3. Reading, and the three ways a file is refused
 
@@ -109,14 +115,20 @@ An entry is an object with exactly these members:
 | `updated` | integer from 0 to 2^53 − 1, seconds since 1970-01-01 UTC |
 
 **One spelling here too.** Members sorted by name, no whitespace, integers in plain
-decimal, and characters written as themselves in UTF-8: only `"`, `\` and the
-control characters below U+0020 are escaped. This is what Python's
-`json.dumps(..., ensure_ascii=False, sort_keys=True, separators=(",", ":"))` and
-JavaScript's `JSON.stringify` of an object built with sorted members produce. A
-reader decodes strict UTF-8, parses, checks the entries, writes the payload again
+decimal, and characters written as themselves in UTF-8. Inside a string only these
+are escaped: `\"`, `\\`, `\b`, `\f`, `\n`, `\r`, `\t`, and every other control
+character below U+0020 as `\u00XX` with lowercase hexadecimal digits. This is what
+Python's `json.dumps(..., ensure_ascii=False, sort_keys=True, separators=(",", ":"))`
+and JavaScript's `JSON.stringify` of an object built with sorted members produce.
+A reader decodes strict UTF-8, parses, checks the entries, writes the payload again
 and accepts it only if the result equals the decrypted bytes. That refuses a
-repeated member, a byte-order mark, `1.0` for `1`, an escaped character and any
-other difference, without relying on how strict the parser is.
+repeated member, a byte-order mark, an escaped character and any other difference
+in spelling.
+
+As in the header, the checks and the comparison are both required. `1.0` for `1`
+is refused by the integer check in Python and by the comparison in JavaScript. A
+lone surrogate written as an escape is written back unchanged by JavaScript, so
+there the well-formed-Unicode check must refuse it.
 
 ## 6. Writing
 
@@ -146,18 +158,35 @@ other difference, without relying on how strict the parser is.
 
 ## 7. Which file is newer
 
-A device keeps the header of the last file it opened and trusts. It accepts another
-file of the same vault only if one of these holds:
+A device keeps the header of the last file it opened and trusts. A header that
+was only parsed, never opened, proves nothing.
+
+**A file opened with the passphrase** is accepted if it belongs to the same vault
+and one of these holds:
 
 - same `epoch`, same `key_id` and a `revision` that is not lower;
 - a higher `epoch` and a different `key_id`.
 
-Both headers must come from files that were opened, never from a header that was
-only parsed. This is what makes a rotation final: whoever kept a retired master key
-can still seal a file under the old header with any revision, and the unchanged
-passphrase will open it, but that file stays in the old epoch. It cannot claim a
-newer one, because the old slot is sealed to the old epoch and the new slot holds a
-key the forger does not have.
+**A file opened with a master key the device already holds** (a running session)
+proves less. Opening with a key never touches the slot, so whoever holds that key
+can put any key id, epoch or slot around content sealed with it. Such a file is
+accepted only if its vault id, key id, epoch and slot are identical to those of the
+trusted header and its revision is not lower. In every other case the device drops
+the key it holds and opens the file with the passphrase, and then applies the rule
+above. A device that skipped this could be given a header that claims a far epoch,
+and would then refuse the real rotation when it arrived; or a file whose slot no
+passphrase opens.
+
+This is what makes a rotation final: whoever kept a retired master key can still
+seal a file under the old header with any revision, and the unchanged passphrase
+will open it, but that file stays in the old epoch. It cannot claim a newer one
+through the passphrase, because the old slot is sealed to the old epoch and the new
+slot holds a key the forger does not have.
+
+The rule says that a file is not older. It does not say that the file is the only
+successor: two devices that saved from the same file produce two files with the
+same revision, and each passes against the other. Merging them is the job of the
+layer that synchronizes.
 
 ## 8. Test vectors
 
@@ -175,7 +204,7 @@ data.
   or `payload`) of section 3. The `slot-…` and `payload-…` files are sealed with the
   real master key, so only the slot check or the payload check can refuse them.
 - Every random value of a valid vector comes from one stream named after the
-  vector: call number `n` for `size` bytes is the concatenation of
+  vector: call number `n`, counted from 0, for `size` bytes is the concatenation of
   `SHA-256("<name>/<n>/<i>")` for `i` = 0, 1, … cut to `size` bytes. The draws are,
   in order: one id per initial entry; the draws of create; then for each step the
   id of any new entry followed by the draws of that operation. With the recorded
@@ -196,3 +225,12 @@ data.
 - **A hostile file can still cost one derivation.** A header inside the accepted
   range makes a reader run Argon2id once, with up to 262 144 KiB and 8 passes, before
   the slot refuses it.
+- **Two defects at once.** A header that is out of range and also not in its one
+  spelling (for example `"m":1.0`) is refused by every reader, but one may call it
+  invalid and another unsupported. No vector has two defects.
+- **Whoever holds the current master key can write anything,** including a file at
+  the highest revision, after which no writer can add one. The counters protect
+  against a retired key, not against the current one.
+- **Not yet in the vectors:** a counter of 0 or of 2^53, a negative `updated`, an
+  entry id in upper case or of another length, and a save or a passphrase change
+  made after a rotation. The unit tests of the Python implementation cover them.
