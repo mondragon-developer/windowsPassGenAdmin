@@ -15,7 +15,7 @@
 - Python 3.11 only. No new dependency; no change to `requirements*.txt`.
 - Master key: 32 random bytes. Content cipher: AES-256-GCM. Key derivation from the master key: HKDF-SHA-256. Passphrase stretching: Argon2id.
 - Default Argon2id parameters: memory 65 536 KiB (64 MiB), 3 iterations, 1 lane, 16-byte salt.
-- Accepted Argon2id range on read: memory 19 456 to 1 048 576 KiB, iterations 2 to 16, lanes exactly 1. Anything else is rejected before any key derivation runs.
+- Accepted Argon2id range on read: memory 19 456 to 262 144 KiB, iterations 2 to 8, lanes exactly 1 (Task 6 lowered the ceiling from 1 048 576 KiB and 16 passes). Anything else is rejected before any key derivation runs.
 - Every integer stored in a file must be at most 2**53 − 1, so a browser reads the same value.
 - A reader accepts a header only in its canonical bytes, the exact bytes a writer produces, so two implementations can never disagree about what a header says.
 - `src/vault4/keys.py` is the only module that imports `cryptography`.
@@ -24,6 +24,7 @@
 - Test data is fictitious. No personal names, domains, emails or account identifiers in code, tests or vectors; use `example.invalid`.
 - Code comments and identifiers in English, matching the repository.
 - A task that appends to `tests/test_vault4.py` merges its imports and module-level names into the blocks at the top of the file; test classes follow in task order.
+- `design/vault4-format.md` is the exact description of the format. Tasks 1 to 5 are kept below as they were executed; where Task 6 or that document differs from them, Task 6 and that document apply.
 
 ## Review Focus
 
@@ -1001,4 +1002,103 @@ Expected: 73 tests, OK.
 ```bash
 git add tests/vault4_vectors.py tests/vectors/vault4.json tests/test_vault4_vectors.py tests/run_native.py
 git commit -m "Add reproducible VAULT4 test vectors shared with future clients"
+```
+
+---
+
+### Task 6: Amendments after the final review
+
+The whole-branch review found no defect in what Tasks 1 to 5 were asked to build, but it found that the format itself could be stronger and that the vectors held a second implementation to very little on the reading side. This task applies the decisions taken on those findings. `design/vault4-format.md` is the exact description of the result; read it first.
+
+**Files:**
+- Modify: `src/vault4/keys.py`, `src/vault4/layout.py`, `src/vault4/codec.py`, `src/vault4/__init__.py`
+- Replace: `tests/test_vault4.py`, `tests/test_vault4_vectors.py` (the amended tests are handed over as files)
+- Modify: `tests/vault4_vectors.py`; regenerate `tests/vectors/vault4.json`
+
+**Interfaces (only what changes):**
+
+- `keys.KdfParams.check()`: memory 19 456 to 262 144, iterations 2 to 8, lanes exactly 1.
+- `keys.stretch`: a `MemoryError` from the derivation becomes `VaultError("Unsupported key settings.")`.
+- `keys.content_key(master_key: bytes, content_salt: bytes) -> bytes`: the content key; the salt must be `bytes` of length 32. Every HKDF label now lives in `keys.py`.
+- `keys.slot_aad(vault_id: str, key_id: str, epoch: int) -> bytes`: ids are 32 lowercase hex characters only; `epoch` is a plain `int` from 1 to 2**64 − 1, appended as 8 big-endian bytes; anything else is `VaultError("Invalid vault.")`.
+- `layout.Header(vault_id: str, key_id: str, epoch: int, revision: int, slot: Slot)`; the header JSON gains `"epoch"`.
+- `layout.decode_header`: `epoch` is a plain `int` from 1 to `MAX_INT`; `m`, `t` or `p` that is not a plain `int` is `"Invalid vault."`, while a plain `int` outside the accepted range stays `"Unsupported key settings."`.
+- `layout.not_older(candidate: Header, trusted: Header) -> bool`: section 7 of the format document.
+- `layout.unpack`: checks the length before it slices.
+- `codec.create` writes `epoch` 1; `codec.rotate` writes `epoch + 1`; the slot is sealed with `keys.slot_aad(vault_id, key_id, epoch)`.
+- `codec.change_passphrase(opened, passphrase, *, params=None, rng=os.urandom)` and `codec.rotate(...)` likewise: with `params=None` each Argon2id setting of the vault is kept, or raised to the default when it is lower.
+- Reading a payload: strict UTF-8, JSON, an object whose only member is `entries`, valid entries, and the same bytes when written again. Every refusal while reading is `VaultError("Invalid vault.")`, including a malformed entry, and the error is raised outside any `except` block so that it carries no `__context__` (the parser's error holds the decrypted text).
+- Every writer reads back the slot it built and the file it built before returning; a mismatch or a refusal is `VaultError("Could not verify the written vault.")`.
+- Docstrings: on `save`, `change_passphrase` and `rotate`, that the `Opened` passed in still describes the previous file and the returned bytes must be opened before the next write; on `change_passphrase`, that it does not retire the master key.
+- `src.vault4` also re-exports `not_older`.
+
+**Vectors:** a top-level `note` saying the values are published, fictitious test data. Every valid item and every step carries `epoch`, `slot_key` and `content_key`. Every invalid item carries `stage`. The invalid vectors, in this order, all derived from the `empty` vector:
+
+| Name | Error | Stage | Built as |
+|---|---|---|---|
+| `wrong-passphrase` | authenticate | slot | the file, with passphrase `"cobalt meadow pebble evening"` |
+| `ciphertext-bit-flipped` | authenticate | content | last byte XOR 1 |
+| `revision-rewritten` | authenticate | content | header revision 2, canonical |
+| `truncated` | authenticate | content | without its last 5 bytes |
+| `header-length-zero` | invalid | framing | length field set to 0 |
+| `vault3-prefix` | invalid | framing | first 8 bytes replaced by `[VAULT3]` |
+| `header-not-canonical` | invalid | header | header written by `json.dumps` with default separators |
+| `header-keys-reordered` | invalid | header | top-level members in reverse order, compact |
+| `header-repeated-key` | invalid | header | `,"v":4` inserted before the closing brace |
+| `header-revision-float` | invalid | header | `"revision":1.0` |
+| `header-base64-spare-bits` | invalid | header | the character before `==` in the slot salt replaced by the next one of the base64 alphabet |
+| `header-id-uppercase` | invalid | header | `vault_id` in upper case |
+| `header-unknown-field` | invalid | header | an extra member `"x":1`, canonical |
+| `header-lanes-boolean` | invalid | header | `"p":true`, canonical |
+| `memory-too-small` | settings | header | `m` 19 455 |
+| `memory-above-ceiling` | settings | header | `m` 262 145 |
+| `memory-too-large` | settings | header | `m` 2**40 |
+| `iterations-too-low` | settings | header | `t` 1 |
+| `iterations-above-ceiling` | settings | header | `t` 9 |
+| `lanes-not-one` | settings | header | `p` 2 |
+| `slot-vault-id-rewritten` | authenticate | slot | header `vault_id` `"ef" * 16`, content `{"entries":[]}` sealed again with the real master key |
+| `slot-key-id-rewritten` | authenticate | slot | the same with `key_id` `"ef" * 16` |
+| `slot-epoch-rewritten` | authenticate | slot | the same with `epoch` 2 |
+| `payload-repeated-key` | invalid | payload | `{"entries":[],"entries":[]}` |
+| `payload-duplicate-ids` | invalid | payload | one entry twice |
+| `payload-unknown-field` | invalid | payload | an entry with an extra member |
+| `payload-missing-field` | invalid | payload | an entry without `updated` |
+| `payload-updated-fraction` | invalid | payload | `updated` 1.5 |
+| `payload-number-spelled-as-float` | invalid | payload | the canonical payload with `.0` after the value of `updated` |
+| `payload-empty-password` | invalid | payload | `password` `""` |
+| `payload-invalid-utf8` | invalid | payload | the canonical payload with a byte `0xFF` inside a string |
+| `payload-byte-order-mark` | invalid | payload | `EF BB BF` before the canonical payload |
+| `payload-whitespace` | invalid | payload | sorted members, default separators |
+| `payload-keys-unsorted` | invalid | payload | compact, entry members in reverse order |
+| `payload-escaped-non-ascii` | invalid | payload | an accented character written as a `\u` escape |
+| `payload-lone-surrogate` | invalid | payload | a string that is the escape `\ud800` |
+
+The files from `header-not-canonical` to `lanes-not-one` keep the stored content and change only the header. The `slot-…` and `payload-…` files are sealed with the master key of `empty` (fresh salt and nonce from one `stream("invalid")`), so the content authenticates and only the slot or the payload check can refuse them; the `payload-…` files keep the header of `empty`.
+
+- [ ] **Step 1: Put the amended tests in place and see them fail**
+
+Run: `python -m unittest discover -s tests -p "test_vault4*.py" -v`
+Expected: failures and errors (for example `TypeError` for the new `Header` field and `AttributeError` for `keys.content_key`).
+
+- [ ] **Step 2: Change the four modules**
+
+Follow the interface list above and `design/vault4-format.md`. Do not change `src/vault4/entries.py`.
+
+- [ ] **Step 3: Update the generator and regenerate the vectors**
+
+Run: `python tests/vault4_vectors.py`
+
+- [ ] **Step 4: Run the tests**
+
+Run: `python -m unittest discover -s tests -p "test_vault4*.py" -v`
+Expected: 45 tests, OK (39 in `test_vault4.py`, 6 in `test_vault4_vectors.py`).
+
+Run: `python -m unittest discover -s tests -v`
+Expected: 81 tests, OK.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/vault4 tests/test_vault4.py tests/test_vault4_vectors.py tests/vault4_vectors.py tests/vectors/vault4.json
+git commit -m "Bind the slot to a rotation epoch, accept one spelling of the payload, read back every write"
 ```
