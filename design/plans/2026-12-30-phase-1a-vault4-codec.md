@@ -858,7 +858,7 @@ Vectors to build, in this order:
 | Kind | Name | Content |
 |---|---|---|
 | valid | `default-params` | Default `KdfParams()`, passphrase `"pelican lantern canyon frost"`, two ASCII entries. Steps: `save` with a third entry, `change_passphrase` to `"cobalt meadow pebble evening"`, `rotate` with that same passphrase. |
-| valid | `unicode` | Minimum params (`m` 19 456, `t` 2); passphrase `"canci\u00f3n de cuna larga"` with variant `"cancio\u0301n de cuna larga"`; two entries, one with password `'  á<&"₿, test  '` and one with an emoji outside the Basic Multilingual Plane in its username. Step: `save` with the entries in reverse order. |
+| valid | `unicode` | Minimum params (`m` 19 456, `t` 2); passphrase `"canci\u00f3n de cuna larga"` with two variants, in this order: `"cancio\u0301n de cuna larga"` (decomposed accent) and `"\uff43anci\u00f3n\u3000de cuna larga"` (a full-width letter and an ideographic space, which only NFKC folds, so a client that uses NFC fails here). Two entries: one with password `'  á<&"₿, test  '`, and one with an emoji outside the Basic Multilingual Plane in its username and the decomposed pair `"n\u0303"` in its password. Entry text is stored exactly as given; only passphrases are normalized. Step: `save` with the entries in reverse order. |
 | valid | `empty` | Minimum params, passphrase `"pelican lantern canyon frost"`, no entries, no steps. |
 | invalid | `wrong-passphrase` | The `empty` file with passphrase `"cobalt meadow pebble evening"`; `authenticate`. |
 | invalid | `ciphertext-bit-flipped` | Last byte of `empty` XOR 1; `authenticate`. |
@@ -923,7 +923,10 @@ class Vectors(unittest.TestCase):
         first, second, third = self.vectors["valid"]
         self.assertEqual(first["params"], dict(m=65_536, t=3, p=1))
         self.assertEqual(second["params"], dict(m=19_456, t=2, p=1))
-        self.assertEqual(second["passphrase_variants"], ["cancio\u0301n de cuna larga"])
+        self.assertEqual(second["passphrase_variants"],
+                         ["cancio\u0301n de cuna larga", "\uff43anci\u00f3n\u3000de cuna larga"])
+        # Only passphrases are normalized: entry text must come back exactly as it was stored.
+        self.assertTrue(any("n\u0303" in entry["password"] for entry in second["entries"]))
         self.assertEqual((third["entries"], third["steps"], third["revision"]), ([], [], 1))
         saved, changed, rotated = first["steps"]
         self.assertEqual([step["op"] for step in first["steps"]], ["save", "change_passphrase", "rotate"])
