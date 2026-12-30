@@ -46,7 +46,10 @@ class Vectors(unittest.TestCase):
         first, second, third = self.vectors["valid"]
         self.assertEqual(first["params"], dict(m=65_536, t=3, p=1))
         self.assertEqual(second["params"], dict(m=19_456, t=2, p=1))
-        self.assertEqual(second["passphrase_variants"], ["cancio\u0301n de cuna larga"])
+        self.assertEqual(second["passphrase_variants"],
+                         ["cancio\u0301n de cuna larga", "\uff43anci\u00f3n\u3000de cuna larga"])
+        # Only passphrases are normalized: entry text must come back exactly as it was stored.
+        self.assertTrue(any("n\u0303" in entry["password"] for entry in second["entries"]))
         self.assertEqual((third["entries"], third["steps"], third["revision"]), ([], [], 1))
         saved, changed, rotated = first["steps"]
         self.assertEqual([step["op"] for step in first["steps"]], ["save", "change_passphrase", "rotate"])
