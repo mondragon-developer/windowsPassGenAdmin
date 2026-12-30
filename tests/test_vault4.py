@@ -3,12 +3,13 @@ import unittest
 from unittest.mock import patch
 
 from src.vault import VaultError
-from src.vault4 import keys
+from src.vault4 import entries, keys
 
 FAST = keys.KdfParams(memory_kib=19_456, iterations=2)
 PHRASE = "pelican lantern canyon frost"
 SALT = bytes(range(16))
 MK = bytes(range(32))
+ITEM = dict(site="example.invalid", username="demo", password='  á<&"₿, test  ')
 # Known answers, computed with independent implementations (the reference Argon2
 # library, an HMAC-based HKDF and a second AES-GCM) when the plan was written.
 STRETCH_KAT = "a3acf7a360459b7199d2230d148e59d7a1ea1444e4a91222164f9d4033d19267"
@@ -110,3 +111,41 @@ class Keys(unittest.TestCase):
         for ids in (("zz" * 16, "11" * 16), ("00" * 15, "11" * 16), ("00" * 16, "11" * 17), (None, "11" * 16)):
             with self.assertRaisesRegex(VaultError, "Invalid vault"):
                 keys.slot_aad(*ids)
+
+
+class Entries(unittest.TestCase):
+    def test_new_entry_has_id_and_timestamp(self):
+        entry = entries.new_entry(**ITEM, now=1_800_000_000, rng=lambda n: bytes(n))
+        self.assertEqual(entry, dict(ITEM, id="00" * 16, updated=1_800_000_000))
+        self.assertNotEqual(entries.new_entry(**ITEM)["id"], entries.new_entry(**ITEM)["id"])
+        self.assertRegex(entries.new_entry(**ITEM)["id"], "^[0-9a-f]{32}$")
+        self.assertIs(type(entries.new_entry(**ITEM)["updated"]), int)
+        with self.assertRaisesRegex(VaultError, "Invalid entry"):
+            entries.new_entry("", "demo", "secret")
+
+    def test_check_entry_rejects_every_malformed_shape(self):
+        good = entries.new_entry(**ITEM, now=1)
+        self.assertEqual(entries.check_entry(good), good)
+        for updated in (0, entries.MAX_INT):
+            self.assertEqual(entries.check_entry(dict(good, updated=updated))["updated"], updated)
+        bad = [None, [], dict(good, extra="x"), {k: v for k, v in good.items() if k != "id"},
+               dict(good, site=""), dict(good, password=None), dict(good, username=5), dict(good, site="\ud800"),
+               dict(good, id="XYZ"), dict(good, id="AB" * 16), dict(good, id="0" * 31), dict(good, id=None),
+               dict(good, updated=-1), dict(good, updated=True), dict(good, updated=1.5),
+               dict(good, updated=entries.MAX_INT + 1)]
+        for entry in bad:
+            with self.assertRaisesRegex(VaultError, "Invalid entry"):
+                entries.check_entry(entry)
+
+    def test_check_entries_rejects_duplicates_and_non_lists(self):
+        one, two = entries.new_entry(**ITEM, now=1), entries.new_entry(**ITEM, now=2)
+        given = [one, two]
+        checked = entries.check_entries(given)
+        self.assertEqual(checked, given)
+        self.assertIsNot(checked, given)
+        self.assertEqual(entries.check_entries([]), [])
+        for value in ([one, dict(one)], {"entries": []}, (one,), "x", None):
+            with self.assertRaisesRegex(VaultError, "Invalid vault"):
+                entries.check_entries(value)
+        with self.assertRaisesRegex(VaultError, "Invalid entry"):
+            entries.check_entries([one, dict(two, extra=1)])
