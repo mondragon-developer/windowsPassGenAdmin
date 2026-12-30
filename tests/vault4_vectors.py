@@ -87,8 +87,9 @@ def _unicode():
     name, phrase = "unicode", "canci\u00f3n de cuna larga"
     rng = stream(name)
     entry_list = [_entry(rng, 0, "accents.example.invalid", "first-user", "  \u00e1<&\"\u20bf, test  "),
-                  _entry(rng, 1, "emoji.example.invalid", "second-user-\U0001f511", "plain-Password-15")]
-    vector = _valid(name, phrase, MINIMUM, entry_list, rng, variants=["cancio\u0301n de cuna larga"])
+                  _entry(rng, 1, "emoji.example.invalid", "second-user-\U0001f511", "plain-Password-15-n\u0303")]
+    variants = ["cancio\u0301n de cuna larga", "\uff43anci\u00f3n\u3000de cuna larga"]  # the second needs NFKC
+    vector = _valid(name, phrase, MINIMUM, entry_list, rng, variants=variants)
     _step(vector, "save", vault4.save(_last(vector), entry_list[::-1], rng=rng), phrase)
     return vector
 

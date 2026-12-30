@@ -201,13 +201,13 @@
     },
     {
      "id": "3563c3d356ba1c009c393cda9ac53569",
-     "password": "plain-Password-15",
+     "password": "plain-Password-15-n\u0303",
      "site": "emoji.example.invalid",
      "updated": 1700000001,
      "username": "second-user-\ud83d\udd11"
     }
    ],
-   "file": "W1ZBVUxUNF0AAAEoeyJrZXlfaWQiOiIyNzFmYTZjOGNiZDFlZGE3MmQyYjY0YWRjZWMzMTFhMSIsInJldmlzaW9uIjoxLCJzbG90Ijp7ImtkZiI6ImFyZ29uMmlkIiwibSI6MTk0NTYsIm5vbmNlIjoiQmFrMU1CREtyU1pJLy9nNCIsInAiOjEsInNhbHQiOiJUR0F5UEJLUHBTWTFkdDNCV29iNU9nPT0iLCJ0IjoyLCJ3cmFwcGVkIjoiZGU3MmhJb3ZKdmNwK0R0dlMrNy9DTlk3YThWa1grbkp4cGFHSisxWFFtcFovN093blJEZWZMMmhjUUxsdG92VSJ9LCJ2Ijo0LCJ2YXVsdF9pZCI6IjIxYWQxZTAzODIzN2IwOTdhZTczNDBhYTE5OTlhODVhIn1PQ91OCAG8tzW9BILWBoNaEuRkMXvKjVyVCBr9w7fYZJ36cct2Qae29d1ntF/u09fHY6C51oZPpT+gPe6uVS6PZuViFNyfoLlQeGvPmeqgDLGKrez3Zq3lvSWXXaQTRgo09dSPY0r+dkgKDfwSEtZoOE5TtcDGuhYCXGLJcthxfWVeYDBi9nmPgtLZ6driC6zfodM8W+nMIhJ0Y9cgROEvX1aG7VDSOuskt40AtEZmFyPHRIA2jd7niqsfnlLX5N+nDy0n762+r856v/mHMUKCBe5r2Qv9caB+IcNyjCjaYryjqvdQajYmir/iDo7gqXuQB8cVvmmEMkh21VSAinYsQEpIUdcSnFqCT0LWh0TNLsJDoWBPT1AYmMFUrpet829VvpRTqdCrX46MC1yea3GUVKggqOFsrdgG25ovIAx7eBkJuA6Tpq/koJ4NkoUvEYuHEqx1qitoHd2cWecoRpQFDvyiF5vzdY56WT/dm/HxxiEBhVfi8VXmhNVaC4k=",
+   "file": "W1ZBVUxUNF0AAAEoeyJrZXlfaWQiOiIyNzFmYTZjOGNiZDFlZGE3MmQyYjY0YWRjZWMzMTFhMSIsInJldmlzaW9uIjoxLCJzbG90Ijp7ImtkZiI6ImFyZ29uMmlkIiwibSI6MTk0NTYsIm5vbmNlIjoiQmFrMU1CREtyU1pJLy9nNCIsInAiOjEsInNhbHQiOiJUR0F5UEJLUHBTWTFkdDNCV29iNU9nPT0iLCJ0IjoyLCJ3cmFwcGVkIjoiZGU3MmhJb3ZKdmNwK0R0dlMrNy9DTlk3YThWa1grbkp4cGFHSisxWFFtcFovN093blJEZWZMMmhjUUxsdG92VSJ9LCJ2Ijo0LCJ2YXVsdF9pZCI6IjIxYWQxZTAzODIzN2IwOTdhZTczNDBhYTE5OTlhODVhIn1PQ91OCAG8tzW9BILWBoNaEuRkMXvKjVyVCBr9w7fYZJ36cct2Qae29d1ntF/u09fHY6C51oZPpT+gPe6uVS6PZuViFNyfoLlQeGvPmeqgDLGKrez3Zq3lvSWXXaQTRgo09dSPY0r+dkgKDfwSEtZoOE5TtcDGuhYCXGLJcthxfWVeYDBi9nmPgtLZ6driC6zfodM8W+nMIhJ0Y9cgROEvX1aG7VDSOuskt40AtEZmFyPHRIA2jd7niqsfnlLX5N+nDy0n762+r856v/mHMUKCBe5r2Qv9caB+IcNyjCjaYryjqvdQajYmir/iDo7gqXuQB8cVvmmEMkh21VSAinYsQEpIUdcSnFqCT0LWh0TNLsJDoWBPT1AX2i+k5c/qojwDvtsG4dzoVZyESEmKbzKNVrtvreZ+7phNyshnYw1ueFpH7F2BrK7joJ4Nk5k9VMnOQrdnojwkRpKKHr5lW5VLFOGjSMNwj2jGi90Ud75HAme8GDPJysmjkFdKnP+XCJzj",
    "key_id": "271fa6c8cbd1eda72d2b64adcec311a1",
    "master_key": "3c9f2fe07537a063166804e70cdb91296b01b21ba834f165918cfb0b648f95c5",
    "name": "unicode",
@@ -218,7 +218,8 @@
    },
    "passphrase": "canci\u00f3n de cuna larga",
    "passphrase_variants": [
-    "cancio\u0301n de cuna larga"
+    "cancio\u0301n de cuna larga",
+    "\uff43anci\u00f3n\u3000de cuna larga"
    ],
    "revision": 1,
    "server_auth": "71176c93fa20f5aec27a46b096d931b50b3cc7833fce91442544682c06186b06",
@@ -228,7 +229,7 @@
      "entries": [
       {
        "id": "3563c3d356ba1c009c393cda9ac53569",
-       "password": "plain-Password-15",
+       "password": "plain-Password-15-n\u0303",
        "site": "emoji.example.invalid",
        "updated": 1700000001,
        "username": "second-user-\ud83d\udd11"
@@ -241,7 +242,7 @@
        "username": "first-user"
       }
      ],
-     "file": "W1ZBVUxUNF0AAAEoeyJrZXlfaWQiOiIyNzFmYTZjOGNiZDFlZGE3MmQyYjY0YWRjZWMzMTFhMSIsInJldmlzaW9uIjoyLCJzbG90Ijp7ImtkZiI6ImFyZ29uMmlkIiwibSI6MTk0NTYsIm5vbmNlIjoiQmFrMU1CREtyU1pJLy9nNCIsInAiOjEsInNhbHQiOiJUR0F5UEJLUHBTWTFkdDNCV29iNU9nPT0iLCJ0IjoyLCJ3cmFwcGVkIjoiZGU3MmhJb3ZKdmNwK0R0dlMrNy9DTlk3YThWa1grbkp4cGFHSisxWFFtcFovN093blJEZWZMMmhjUUxsdG92VSJ9LCJ2Ijo0LCJ2YXVsdF9pZCI6IjIxYWQxZTAzODIzN2IwOTdhZTczNDBhYTE5OTlhODVhIn2c2QvsoBKbK+xRw9c7TKO1tvEesIWtDD+MF/PL6jUcEHQnf7fUA3t1O6756qOqQSCbZFCM52d9/KzzFzlbGDkuauCvCVPNyR64cVh0mdIFkDPYRBYyA8RrtUddVWztwyO3QK9KhLQfeikoIQ/Ps2VvxtSSX/JcHkP7veQQ0q/JrS1prNFm9DkpbVmCI4GjEeQkADMQNSnfM2mjc6lujfrrvRQ+ND4dry6BxDzxNsx60wAa3fewaKitmlwRahjQgyCgPuJBZHmuzhSXsYA76exD4a/F5Hx4VIFgKQYkfLPNo+MtSV2z441FeEzv7svjyDKpKSWyBnOPRcoTtsCIAyoEasFjby6gCBy+qhu08Qb39mcxvsBw1/44DQtLkcU7TH7fTHg+YC4+Jvs0SKYWEIiuuPgE0DMHpUC9oCibm47V0ferEhAQP4imlw+Gwybc6VfpaAmELYz2VDjEJwVc70xtBQpFOLqPlUJDYMyag6Uqh4J7Ma2q5eMAiNVrw3I=",
+     "file": "W1ZBVUxUNF0AAAEoeyJrZXlfaWQiOiIyNzFmYTZjOGNiZDFlZGE3MmQyYjY0YWRjZWMzMTFhMSIsInJldmlzaW9uIjoyLCJzbG90Ijp7ImtkZiI6ImFyZ29uMmlkIiwibSI6MTk0NTYsIm5vbmNlIjoiQmFrMU1CREtyU1pJLy9nNCIsInAiOjEsInNhbHQiOiJUR0F5UEJLUHBTWTFkdDNCV29iNU9nPT0iLCJ0IjoyLCJ3cmFwcGVkIjoiZGU3MmhJb3ZKdmNwK0R0dlMrNy9DTlk3YThWa1grbkp4cGFHSisxWFFtcFovN093blJEZWZMMmhjUUxsdG92VSJ9LCJ2Ijo0LCJ2YXVsdF9pZCI6IjIxYWQxZTAzODIzN2IwOTdhZTczNDBhYTE5OTlhODVhIn2c2QvsoBKbK+xRw9c7TKO1tvEesIWtDD+MF/PL6jUcEHQnf7fUA3t1O6756qOqQSCbZFCM52d9/KzzFzlbGDkuauCvCVPNyR64cVh0mdIFkDPYRBYyA8RrtUddVWztwyO3QK9KhLQfeikoIQ/Ps2VvxtSSX/JcHkP7veQQ0q/G78OZ54khpWp/bRbXa43gG/YsQyYEMWrGMXrsdq58zrqgrEZ2dz8Ir23PkG/jPM190wAa3OuiLerkykcDYg+c2G+2ebsMeXjg1AmW7ti4Ewr/M019DnxsHNh4Yls0f/DBor4tGFbv441NJE7vuMzkymb4K3DkAS2KEcgTotydS2lbO8Ztbjn1XUz6qOI37QBodbmVXc6yISRnWV8OwJ05HzWHCyltNip/f7w7X7ZdG4S8++0Q1HAep1PypS+J2M6ewKXjUREFP8vow1yUySfb6VfpaBWWaM+/BCPWLxIQtANuTkIUKv6IlVMcN8KijOkJKcy9VW0bq09q0MQzoaKBTBrf",
      "key_id": "271fa6c8cbd1eda72d2b64adcec311a1",
      "master_key": "3c9f2fe07537a063166804e70cdb91296b01b21ba834f165918cfb0b648f95c5",
      "op": "save",
