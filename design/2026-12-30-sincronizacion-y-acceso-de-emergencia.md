@@ -1,6 +1,6 @@
 # SecurePass: sincronización entre dispositivos y acceso de emergencia
 
-Fecha: 2026-12-30 · Estado: pendiente de aprobación del dueño del proyecto
+Fecha: 2026-12-30 · Estado: aprobado por el dueño del proyecto el 2026-12-30
 
 Este documento describe qué se va a construir y por qué. No es el plan de trabajo
 paso a paso; ese se escribe después de aprobar este diseño.
@@ -120,7 +120,7 @@ Límites que se documentarán tal cual, sin suavizarlos:
    emergencia obliga después a una rotación completa (sección 9), y el dueño
    debe cambiar las contraseñas que vio.
 5. **Revocar un dispositivo no borra la copia que ya tenía.**
-6. **El límite de 10 minutos de la vista de emergencia** lo aplica la propia
+6. **El límite de 15 minutos de cada vista de emergencia** lo aplica la propia
    página. Quien tenga el código y la frase correctos obtiene la bóveda
    completa. Lo que sí garantiza el servidor es que esa sesión no puede escribir.
 
@@ -340,20 +340,26 @@ puede abrirla.
 5. Si la prueba es correcta, el servidor entrega la ranura de emergencia y la
    bóveda cifrada. La página las descifra en memoria.
 6. La sesión es de solo lectura: el servidor no le entrega ninguna capacidad de
-   escritura. La página no guarda nada y borra todo a los 10 minutos. Mientras
+   escritura. La página no guarda nada y borra todo a los 15 minutos. Mientras
    la pestaña no está visible oculta el contenido, sin borrarlo, para que el
    dueño pueda ir a otra pestaña a iniciar sesión y volver.
-   **[Decidido: solo lectura y 10 minutos]**
-7. El código queda marcado como **usado para ver** y no vuelve a abrir una vista
-   de emergencia. **[Decidido: un solo uso]**
-8. Desde ese momento, cualquier dispositivo registrado que se desbloquee exige
-   una rotación completa y un código nuevo antes de seguir, porque la llave de
-   la bóveda estuvo en un equipo ajeno.
+   **[Decidido: solo lectura y 15 minutos por vista]**
+7. La primera vista correcta abre una ventana de 24 horas. Dentro de ella el
+   dueño puede abrir más vistas, cada una de 15 minutos y repitiendo los pasos
+   1 a 5 con el mismo contador de intentos y los mismos avisos. El servidor
+   lleva la cuenta de la ventana. **[Decidido: varias vistas en 24 horas]**
+8. Al cerrarse la ventana, el código queda marcado como **usado para ver** y no
+   vuelve a abrir una vista de emergencia.
+9. Desde la primera vista, cualquier dispositivo registrado que se desbloquee
+   exige una rotación completa y un código nuevo antes de seguir, porque la
+   llave de la bóveda estuvo en un equipo ajeno. Esa rotación anula el código y
+   cierra la ventana aunque no hayan pasado las 24 horas.
 
 ### Uso 2: recuperar en un dispositivo nuevo propio [Propuesta]
 
-Sin esto, quien perdió todos sus dispositivos vería sus contraseñas 10 minutos y
-quedaría fuera, porque registrar un dispositivo exige la aprobación de otro.
+Sin esto, quien perdió todos sus dispositivos vería sus contraseñas durante un
+día y quedaría fuera, porque registrar un dispositivo exige la aprobación de
+otro.
 
 1. En el dispositivo nuevo, el dueño elige recuperar y presenta el código y la
    frase de emergencia, con los mismos pasos, avisos y contador del Uso 1.
@@ -364,9 +370,10 @@ quedaría fuera, porque registrar un dispositivo exige la aprobación de otro.
 5. El dispositivo hace una rotación completa y genera un código de emergencia
    nuevo. El código anterior queda anulado.
 6. Un código ya usado para ver sigue sirviendo para una recuperación durante 30
-   días **[Propuesta]**. Pasado ese plazo queda anulado.
+   días desde la primera vista **[Propuesta]**. Pasado ese plazo queda anulado.
 
-Quien olvide la frase maestra puede ver una vez con el Uso 1, pero no recuperar.
+Quien olvide la frase maestra puede ver con el Uso 1 durante su ventana de 24
+horas, pero no recuperar.
 
 ### Simulacro
 
