@@ -3,4 +3,4 @@ from .codec import (Opened, change_passphrase, create, open_with_key, open_with_
                     save)
 from .entries import new_entry
 from .keys import KdfParams, server_auth
-from .layout import PREFIX
+from .layout import PREFIX, not_older

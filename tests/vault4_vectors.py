@@ -17,6 +17,8 @@ PHRASE = "pelican lantern canyon frost"
 OTHER_PHRASE = "cobalt meadow pebble evening"
 MINIMUM = vault4.KdfParams(memory_kib=19_456, iterations=2)
 NOW = 1_700_000_000
+NOTE = ("Every value in this file, passphrases and keys included, is published, fictitious test data. "
+        "Never use any of it in a real vault.")
 
 
 def stream(seed: str):
@@ -41,21 +43,19 @@ def _entry(rng, number, site, username, password):
 def _state(data, passphrase):
     """What a vector records about one file, both for the first one and after each step."""
     opened = vault4.open_with_passphrase(data, passphrase)
-    return {"passphrase": passphrase, "entries": opened.entries, "key_id": opened.header.key_id,
-            "revision": opened.header.revision, "master_key": opened.master_key.hex(),
+    header = opened.header
+    return {"passphrase": passphrase, "entries": opened.entries, "key_id": header.key_id,
+            "epoch": header.epoch, "revision": header.revision, "master_key": opened.master_key.hex(),
+            "slot_key": keys.stretch(passphrase, header.slot.salt, header.slot.params).hex(),
+            "content_key": keys.content_key(opened.master_key, layout.unpack(data).content_salt).hex(),
             "server_auth": vault4.server_auth(opened.master_key).hex(), "file": _b64(data)}
 
 
 def _valid(name, passphrase, params, entry_list, rng, variants=()):
     data = vault4.create(entry_list, passphrase, params=params, rng=rng)
-    opened = vault4.open_with_passphrase(data, passphrase)
-    salt = opened.header.slot.salt
     return {"name": name, **_state(data, passphrase), "passphrase_variants": list(variants),
             "params": {"m": params.memory_kib, "t": params.iterations, "p": params.lanes},
-            "vault_id": opened.header.vault_id,
-            "slot_key": keys.stretch(passphrase, salt, params).hex(),
-            "content_key": keys.derive(opened.master_key, b"content", layout.unpack(data).content_salt).hex(),
-            "steps": []}
+            "vault_id": vault4.peek(data).vault_id, "steps": []}
 
 
 def _step(vector, op, data, passphrase):
@@ -94,37 +94,110 @@ def _unicode():
     return vector
 
 
-def _invalid(data):
-    """Files that must be refused, each derived from the valid `empty` file."""
+def _compact(value, **options):
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False, **options).encode("utf-8")
+
+
+def _swap(raw, old, new):
+    """Replace `old`, which must be there exactly once, so that no case silently stays valid."""
+    if raw.count(old) != 1:
+        raise ValueError(f"expected {old!r} exactly once")
+    return raw.replace(old, new)
+
+
+def _header_cases(data):
+    """The stored content under another header."""
     parts = layout.unpack(data)
-    header = json.loads(parts.header)
+    raw, header = parts.header, json.loads(parts.header)
+    salt = header["slot"]["salt"].encode("ascii")
+    alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    spare_bits = salt[:-3] + bytes([alphabet[alphabet.index(salt[-3]) + 1]]) + b"=="
 
-    def with_header(raw):
-        return layout.pack(replace(parts, header=raw))
+    def with_header(new):
+        return layout.pack(replace(parts, header=new))
 
-    def canonical(changes=(), slot_changes=()):
-        value = {**header, **dict(changes), "slot": {**header["slot"], **dict(slot_changes)}}
-        return with_header(json.dumps(value, sort_keys=True, separators=(",", ":")).encode("ascii"))
+    def top(**changes):
+        return with_header(_compact({**header, **changes}, sort_keys=True))
 
-    cases = [
-        ("wrong-passphrase", data, "authenticate"),
-        ("ciphertext-bit-flipped", data[:-1] + bytes([data[-1] ^ 1]), "authenticate"),
-        ("revision-rewritten", canonical(changes={"revision": 2}), "authenticate"),
-        ("truncated", data[:-5], "authenticate"),
-        ("header-length-zero", layout.PREFIX + bytes(layout.LENGTH_BYTES) + data[layout.START:], "invalid"),
-        ("vault3-prefix", b"[VAULT3]" + data[len(layout.PREFIX):], "invalid"),
-        ("header-not-canonical", with_header(json.dumps(header).encode("ascii")), "invalid"),
-        ("memory-too-large", canonical(slot_changes={"m": 2**40}), "settings"),
-        ("iterations-too-low", canonical(slot_changes={"t": 1}), "settings"),
+    def slot(**changes):
+        return top(slot={**header["slot"], **changes})
+
+    return [
+        ("wrong-passphrase", data, "authenticate", "slot"),
+        ("ciphertext-bit-flipped", data[:-1] + bytes([data[-1] ^ 1]), "authenticate", "content"),
+        ("revision-rewritten", top(revision=2), "authenticate", "content"),
+        ("truncated", data[:-5], "authenticate", "content"),
+        ("header-length-zero", layout.PREFIX + bytes(layout.LENGTH_BYTES) + data[layout.START:],
+         "invalid", "framing"),
+        ("vault3-prefix", b"[VAULT3]" + data[len(layout.PREFIX):], "invalid", "framing"),
+        ("header-not-canonical", with_header(json.dumps(header).encode("ascii")), "invalid", "header"),
+        ("header-keys-reordered", with_header(_compact(dict(reversed(header.items())))), "invalid", "header"),
+        ("header-repeated-key", with_header(raw[:-1] + b',"v":4}'), "invalid", "header"),
+        ("header-revision-float", with_header(_swap(raw, b'"revision":1,', b'"revision":1.0,')),
+         "invalid", "header"),
+        ("header-base64-spare-bits", with_header(_swap(raw, salt, spare_bits)), "invalid", "header"),
+        ("header-id-uppercase", top(vault_id=header["vault_id"].upper()), "invalid", "header"),
+        ("header-unknown-field", top(x=1), "invalid", "header"),
+        ("header-lanes-boolean", slot(p=True), "invalid", "header"),
+        ("memory-too-small", slot(m=19_455), "settings", "header"),
+        ("memory-above-ceiling", slot(m=262_145), "settings", "header"),
+        ("memory-too-large", slot(m=2**40), "settings", "header"),
+        ("iterations-too-low", slot(t=1), "settings", "header"),
+        ("iterations-above-ceiling", slot(t=9), "settings", "header"),
+        ("lanes-not-one", slot(p=2), "settings", "header"),
     ]
+
+
+def _forged_cases(data, master_key):
+    """Files sealed again with the real master key, so only the slot or the payload can refuse them."""
+    rng = stream("invalid")
+    raw = layout.unpack(data).header
+    entry = _entry(rng, 0, "forged.example.invalid", "caf\u00e9-user", "copper-Meadow-28%")
+    good = _compact({"entries": [entry]}, sort_keys=True)
+
+    def sealed(payload, **claims):
+        header = _compact({**json.loads(raw), **claims}, sort_keys=True)
+        salt, nonce = rng(layout.CONTENT_SALT_BYTES), rng(keys.NONCE_BYTES)
+        ciphertext = keys.seal(keys.content_key(master_key, salt), nonce, payload, layout.aad(header))
+        return layout.pack(layout.Parts(header, salt, nonce, ciphertext))
+
+    def holding(*items):
+        return _compact({"entries": items}, sort_keys=True)
+
+    updated = f'"updated":{entry["updated"]}'.encode("ascii")
+    slots = [("slot-vault-id-rewritten", {"vault_id": "ef" * 16}), ("slot-key-id-rewritten", {"key_id": "ef" * 16}),
+             ("slot-epoch-rewritten", {"epoch": 2})]
+    payloads = [
+        ("payload-repeated-key", b'{"entries":[],"entries":[]}'),
+        ("payload-duplicate-ids", holding(entry, entry)),
+        ("payload-unknown-field", holding({**entry, "x": 1})),
+        ("payload-missing-field", holding({name: value for name, value in entry.items() if name != "updated"})),
+        ("payload-updated-fraction", holding({**entry, "updated": 1.5})),
+        ("payload-number-spelled-as-float", _swap(good, updated, updated + b".0")),
+        ("payload-empty-password", holding({**entry, "password": ""})),
+        ("payload-invalid-utf8", _swap(good, b"copper", b"copper\xff")),
+        ("payload-byte-order-mark", b"\xef\xbb\xbf" + good),
+        ("payload-whitespace", json.dumps({"entries": [entry]}, ensure_ascii=False, sort_keys=True).encode("utf-8")),
+        ("payload-keys-unsorted", _compact({"entries": [dict(sorted(entry.items(), reverse=True))]})),
+        ("payload-escaped-non-ascii", _swap(good, "\u00e9".encode("utf-8"), b"\\u00e9")),
+        ("payload-lone-surrogate", _swap(good, "caf\u00e9-user".encode("utf-8"), b"\\ud800")),
+    ]
+    return ([(name, sealed(b'{"entries":[]}', **claims), "authenticate", "slot") for name, claims in slots]
+            + [(name, sealed(payload), "invalid", "payload") for name, payload in payloads])
+
+
+def _invalid(empty):
+    """Files that must be refused, each derived from the valid `empty` file."""
+    data = base64.b64decode(empty["file"])
+    cases = _header_cases(data) + _forged_cases(data, bytes.fromhex(empty["master_key"]))
     return [{"name": name, "passphrase": OTHER_PHRASE if name == "wrong-passphrase" else PHRASE,
-             "file": _b64(file), "error": error} for name, file, error in cases]
+             "file": _b64(file), "error": error, "stage": stage} for name, file, error, stage in cases]
 
 
 def build() -> dict:
     empty = _valid("empty", PHRASE, MINIMUM, [], stream("empty"))
-    return {"format": "VAULT4", "version": 1, "valid": [_default_params(), _unicode(), empty],
-            "invalid": _invalid(base64.b64decode(empty["file"]))}
+    return {"format": "VAULT4", "version": 1, "note": NOTE,
+            "valid": [_default_params(), _unicode(), empty], "invalid": _invalid(empty)}
 
 
 def render(vectors: dict) -> str:
