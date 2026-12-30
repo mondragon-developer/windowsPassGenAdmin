@@ -132,7 +132,8 @@ la llave que cifra los datos de las llaves que la abren.
 
 - **Llave maestra de la bóveda:** 256 bits al azar. Nunca sale del dispositivo
   sin cifrar. Tiene un identificador de llave que cambia en cada rotación
-  completa.
+  completa, y un contador de rotación (la época) que empieza en 1 y sube en cada
+  rotación completa. La ranura queda sellada a la bóveda, a la llave y a la época.
 - **Ranuras de llave:** cada ranura guarda la llave maestra cifrada con una llave
   distinta. Hay dos:
   - Ranura de la frase maestra: llave derivada con Argon2id de la frase maestra.
@@ -143,7 +144,7 @@ la llave que cifra los datos de las llaves que la abren.
   HKDF-SHA-256 a partir de la llave maestra y 32 bytes al azar, y se cifra con
   AES-256-GCM.
 - **Datos autenticados:** la versión del formato, el identificador de la bóveda,
-  el identificador de llave, el número de revisión y los parámetros de la ranura
+  el identificador de llave, la época, el número de revisión y los parámetros de la ranura
   forman parte de lo que se autentica. Alterar cualquiera hace fallar el
   descifrado.
 - **Entradas:** `site`, `username` y `password` como hoy, más `id` (identificador
@@ -152,7 +153,9 @@ la llave que cifra los datos de las llaves que la abren.
 - **Argon2id [Propuesta]:** 64 MiB de memoria, 3 pasadas, 1 hilo, sal de 16
   bytes. Los parámetros se guardan en la ranura para poder subirlos después.
   **[Constructor]** puede ajustarlos tras medir en el dispositivo más lento,
-  nunca por debajo del mínimo que recomienda OWASP.
+  nunca por debajo del mínimo que recomienda OWASP. Al leer se aceptan entre 19 MiB
+  y 256 MiB y entre 2 y 8 pasadas; fuera de ese rango el archivo se rechaza antes
+  de derivar ninguna llave, para que un archivo malicioso no agote la memoria.
 - **Desbloqueo:** abrir la ranura de la frase es la única comprobación de la
   frase maestra. El verificador PBKDF2 que hoy vive en el archivo `.env` se
   elimina en los perfiles `VAULT4`, porque sería un blanco más barato de
@@ -164,12 +167,17 @@ la llave que cifra los datos de las llaves que la abren.
   en un solo sentido. El servidor guarda solo su resumen. Demuestra que quien
   hace la petición abrió la bóveda, sin revelar la llave maestra.
 - **Cambio de frase maestra:** vuelve a cifrar solo la ranura de la frase. No
-  cambia la llave maestra ni la ranura de emergencia.
+  cambia la llave maestra ni la ranura de emergencia. Por eso no deja fuera a
+  quien conocía la frase anterior y guardó una copia vieja del archivo: esa
+  persona puede seguir leyendo lo que se escriba después. Cuando el cambio se hace
+  por sospecha, la app debe ofrecer la rotación completa.
 - **Rotación completa:** crea una llave maestra y un identificador de llave
   nuevos, y exige generar un código de emergencia nuevo. Es para cuando la
   llave pudo quedar expuesta. Un dispositivo con una sesión abierta que recibe
   por sincronización un identificador de llave distinto se bloquea al instante
-  y pide desbloquear de nuevo.
+  y pide desbloquear de nuevo. Un dispositivo que ya vio la rotación rechaza
+  cualquier archivo de una época anterior, aunque la frase lo abra: así quien
+  conservó la llave retirada no puede hacerse pasar por la actual.
 - **Migración:** `VAULT3` se convierte a `VAULT4` con el mecanismo de
   actualización confirmada que ya existe. Un perfil con varias bóvedas las
   convierte todas juntas con el mecanismo de varios archivos de `rotation.py`,
@@ -179,6 +187,15 @@ la llave que cifra los datos de las llaves que la abren.
   archivo de vectores de prueba. La implementación de Python y la de JavaScript
   tienen que producir y aceptar exactamente los mismos resultados, y la
   integración continua lo comprueba en ambas.
+- **Una sola forma de escribir cada archivo:** el lector solo acepta el
+  encabezado y el contenido si coinciden byte por byte con lo que un escritor
+  produce. Así dos programas distintos nunca entienden cosas distintas del mismo
+  archivo. Cada escritor vuelve a leer lo que escribió antes de entregarlo.
+- **Descripción exacta:** `design/vault4-format.md` es la referencia del formato
+  para cualquier implementación.
+- **Límite conocido:** un carácter que Unicode todavía no tenía asignado cuando se
+  construyó uno de los programas puede normalizarse distinto en otro más nuevo. La
+  app debe rechazar frases nuevas que contengan esos caracteres.
 
 ## 7. El servicio de sincronización
 
