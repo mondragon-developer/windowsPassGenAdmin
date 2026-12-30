@@ -30,7 +30,7 @@
 1. A passphrase typed on macOS (decomposed accents) and on Windows (composed accents) must open the same vault. Owner: Task 1, and the `unicode` vector in Task 5.
 2. A hostile file that asks for gigabytes of Argon2id memory must be rejected before any memory is allocated. Owner: Task 3 (header bounds) and Task 4 (no derivation on rejection).
 3. A truncated, empty, garbage or `VAULT3` file handed to the `VAULT4` reader must raise `VaultError`, never `IndexError`, `struct.error`, `JSONDecodeError` or `UnicodeDecodeError`. Owner: Task 3 and Task 4.
-4. A payload with duplicate entry ids, an unknown field or a missing field must reject the whole vault instead of silently dropping data, on write and on read of an authentic file. Owner: Task 2 and Task 4.
+4. A payload with duplicate entry ids, a repeated JSON key, an unknown field or a missing field must reject the whole vault instead of silently dropping data, on write and on read of an authentic file. Owner: Task 2 and Task 4.
 5. `repr()` and `str()` of an opened vault must not contain the master key. Owner: Task 4.
 
 ---
@@ -665,8 +665,12 @@ class Codec(unittest.TestCase):
             return codec.open_with_key(self.sealed(payload), self.opened.master_key)
 
         self.assertEqual(opened(json.dumps({"entries": self.items}).encode()).entries, self.items)
+        # A JSON parser keeps the last of two equal keys and drops the other without a word.
+        repeated_key = ('{"entries":[{"id":"%s","id":"%s","site":"a","username":"b","password":"c","updated":1}]}'
+                        % (one["id"], one["id"])).encode()
         for payload in (b"not json", b"[]", b"{}", b'{"items":[]}', b'{"entries":[],"extra":1}', b'{"entries":"x"}',
                         b'{"entries":{}}', b"\xff\xfe", json.dumps({"entries": self.items}).encode("utf-16"),
+                        b'{"entries":[],"entries":[]}', repeated_key,
                         json.dumps({"entries": [one, one]}).encode()):
             with self.assertRaisesRegex(VaultError, "Invalid vault"):
                 opened(payload)
@@ -798,7 +802,7 @@ The four writers differ only in which builders they call and in the `rng` order 
 
 `peek` is `decode_header(unpack(data).header)`. `open_with_passphrase` runs `unpack`, `decode_header`, `stretch`, `unwrap`, then the shared decrypt. `open_with_key` requires a 32-byte `bytes` key (`"Unsupported key settings."`), runs `unpack` and `decode_header`, then the shared decrypt.
 
-The shared decrypt unseals with `Parts.aad`, decodes the payload as strict UTF-8, parses JSON, requires an object whose only key is `entries` and returns `entries.check_entries(...)` in a new `Opened`. A payload that is not such an object is `VaultError("Invalid vault.")`; a malformed member keeps the entry message.
+The shared decrypt unseals with `Parts.aad`, decodes the payload as strict UTF-8, parses JSON refusing any object that repeats a key (an `object_pairs_hook`), requires an object whose only key is `entries` and returns `entries.check_entries(...)` in a new `Opened`. A payload that is not such an object is `VaultError("Invalid vault.")`; a malformed member keeps the entry message. The payload is not required to be canonical on read: only holders of the key can write it, and refusing a harmless difference in spelling would lock a user out of their own vault.
 
 - [ ] **Step 4: Run the new tests and the whole suite**
 
