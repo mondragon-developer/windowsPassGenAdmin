@@ -53,6 +53,8 @@
 
 ### On-disk format (decided here, pinned by the vectors)
 
+> Superseded by `design/vault4-format.md` since Task 6: the header gained `epoch`, the slot's associated data ends with the epoch, readers accept one spelling of the payload, and the accepted Argon2id ceiling is lower. What follows is the format as Tasks 1 to 5 built it.
+
 ```
 [VAULT4]            8 bytes, ASCII
 header_len          4 bytes, unsigned big-endian, 1..4096
