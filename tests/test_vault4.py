@@ -1,11 +1,14 @@
 """VAULT4 library tests. Synthetic data only."""
 import base64
+import itertools
 import json
+import os
 import unittest
 from unittest.mock import patch
 
+from src import vault, vault4
 from src.vault import VaultError
-from src.vault4 import entries, keys, layout
+from src.vault4 import codec, entries, keys, layout
 
 FAST = keys.KdfParams(memory_kib=19_456, iterations=2)
 PHRASE = "pelican lantern canyon frost"
@@ -22,10 +25,31 @@ WRAP_KAT = ("61d9a6b1ff970defe90e856fc87645a1adfebbea67c9bd4c0e0c9ad353f40479"
             "d892d379541c33bfc653ace2330e9641")
 SLOT = layout.Slot(FAST, SALT, bytes(12), bytes(48))
 HEADER = layout.Header("ab" * 16, "cd" * 16, 1, SLOT)
+NEXT = "cobalt meadow pebble evening"
 
 
 def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("ascii")
+
+
+def make(count=2):
+    return [entries.new_entry(**dict(ITEM, site=f"site{i}.example.invalid"), now=100 + i) for i in range(count)]
+
+
+def numbered():
+    """A stand-in rng whose n-th call returns bytes of value n, to show which draw went where."""
+    calls = itertools.count()
+    return lambda size: bytes([next(calls)]) * size
+
+
+def reheadered(data, **changes):
+    """The same file with header fields rewritten canonically and nothing else changed."""
+    parts = layout.unpack(data)
+    header = json.loads(parts.header)
+    for key, new in changes.items():
+        target, _, leaf = key.rpartition("__")
+        (header[target] if target else header)[leaf] = new
+    return layout.pack(layout.Parts(canonical(header), parts.content_salt, parts.nonce, parts.ciphertext))
 
 
 class Keys(unittest.TestCase):
@@ -256,3 +280,225 @@ class Layout(unittest.TestCase):
                       layout.Parts("{}", bytes(32), bytes(12), bytes(16))):
             with self.assertRaisesRegex(VaultError, "Invalid vault"):
                 layout.pack(parts)
+
+
+class Codec(unittest.TestCase):
+    def setUp(self):
+        self.items = make()
+        self.data = codec.create(self.items, PHRASE, params=FAST)
+        self.opened = codec.open_with_passphrase(self.data, PHRASE)
+
+    def sealed(self, payload):
+        """An authentic file for this vault whose decrypted payload is `payload`."""
+        parts = layout.unpack(self.data)
+        salt, nonce = os.urandom(32), os.urandom(12)
+        key = keys.derive(self.opened.master_key, b"content", salt)
+        return layout.pack(layout.Parts(parts.header, salt, nonce, keys.seal(key, nonce, payload, parts.aad)))
+
+    def test_create_and_open(self):
+        self.assertTrue(self.data.startswith(b"[VAULT4]"))
+        self.assertEqual(self.opened.entries, self.items)
+        self.assertEqual(self.opened.header.revision, 1)
+        self.assertEqual(self.opened.header.slot.params, FAST)
+        self.assertEqual(codec.peek(self.data), self.opened.header)
+        again = codec.open_with_key(self.data, self.opened.master_key)
+        self.assertEqual((again.entries, again.header, again.master_key),
+                         (self.items, self.opened.header, self.opened.master_key))
+        self.assertIsNot(again.entries, self.opened.entries)
+        self.assertEqual(codec.open_with_passphrase(codec.create([], PHRASE, params=FAST), PHRASE).entries, [])
+        other = codec.create(self.items, PHRASE, params=FAST)
+        self.assertNotEqual(other, self.data)
+        self.assertNotEqual(codec.peek(other).vault_id, self.opened.header.vault_id)
+        self.assertEqual(codec.peek(codec.create([], PHRASE)).slot.params, vault4.KdfParams(65_536, 3, 1))
+
+    def test_public_names(self):
+        for name in ("Opened", "create", "open_with_passphrase", "open_with_key", "peek", "save",
+                     "change_passphrase", "rotate"):
+            self.assertIs(getattr(vault4, name), getattr(codec, name), name)
+        self.assertIs(vault4.KdfParams, keys.KdfParams)
+        self.assertIs(vault4.server_auth, keys.server_auth)
+        self.assertIs(vault4.new_entry, entries.new_entry)
+        self.assertEqual(vault4.PREFIX, b"[VAULT4]")
+
+    def test_plaintext_never_appears_in_file_or_repr(self):
+        for secret in (ITEM["password"].encode(), b"example.invalid", self.opened.master_key):
+            self.assertNotIn(secret, self.data)
+        for text in (repr(self.opened), str(self.opened)):
+            self.assertNotIn(self.opened.master_key.hex(), text)
+            self.assertNotIn(str(self.opened.master_key), text)
+            self.assertNotIn(ITEM["password"], text)
+
+    def test_wrong_secret_and_tampering_fail_without_detail(self):
+        def flipped(index):
+            return self.data[:index] + bytes([self.data[index] ^ 1]) + self.data[index + 1:]
+
+        header_end = 12 + int.from_bytes(self.data[8:12], "big")
+        for bad in (flipped(header_end + 5), flipped(header_end + 40), flipped(header_end + 50),
+                    flipped(len(self.data) - 1)):
+            with self.assertRaisesRegex(VaultError, "Cannot authenticate"):
+                codec.open_with_key(bad, self.opened.master_key)
+            with self.assertRaisesRegex(VaultError, "Cannot authenticate"):
+                codec.open_with_passphrase(bad, PHRASE)
+        with self.assertRaisesRegex(VaultError, "Cannot authenticate"):
+            codec.open_with_passphrase(self.data, NEXT)
+        with self.assertRaisesRegex(VaultError, "Cannot authenticate"):
+            codec.open_with_key(self.data, bytes(32))
+        for key in (b"short", bytes(33), None, "k" * 32):
+            with self.assertRaisesRegex(VaultError, "Unsupported key settings"):
+                codec.open_with_key(self.data, key)
+        for phrase in ("", None, b"bytes"):
+            with self.assertRaisesRegex(VaultError, "Passphrase required"):
+                codec.open_with_passphrase(self.data, phrase)
+
+    def test_header_changes_are_detected(self):
+        # Each rewrite leaves a well-formed header, so only authentication can catch it.
+        for forged in (reheadered(self.data, revision=9), reheadered(self.data, vault_id="ef" * 16),
+                       reheadered(self.data, key_id="ef" * 16)):
+            with self.assertRaisesRegex(VaultError, "Cannot authenticate"):
+                codec.open_with_key(forged, self.opened.master_key)
+            with self.assertRaisesRegex(VaultError, "Cannot authenticate"):
+                codec.open_with_passphrase(forged, PHRASE)
+        self.assertEqual(codec.peek(reheadered(self.data, revision=9)).revision, 9)
+
+    def test_hostile_parameters_never_reach_argon2(self):
+        with patch("src.vault4.keys.Argon2id") as argon:
+            for hostile in (reheadered(self.data, slot__m=2**40), reheadered(self.data, slot__t=10**6),
+                            reheadered(self.data, slot__p=64)):
+                for opener in (codec.peek, lambda data: codec.open_with_passphrase(data, PHRASE)):
+                    with self.assertRaisesRegex(VaultError, "Unsupported key settings"):
+                        opener(hostile)
+            argon.assert_not_called()
+
+    def test_other_formats_and_garbage_raise_vault_error(self):
+        old = vault.encode([dict(site="a.example.invalid", username="u", password="p")], PHRASE)
+        openers = (codec.peek, lambda data: codec.open_with_passphrase(data, PHRASE),
+                   lambda data: codec.open_with_key(data, self.opened.master_key))
+        for value in (old, b"", b"[VAULT4]", self.data[:40], b"\x00" * 64, None, "text"):
+            for opener in openers:
+                with self.assertRaisesRegex(VaultError, "Invalid vault"):
+                    opener(value)
+
+    def test_authentic_but_malformed_payload_is_rejected(self):
+        one, two = self.items
+
+        def opened(payload):
+            return codec.open_with_key(self.sealed(payload), self.opened.master_key)
+
+        self.assertEqual(opened(json.dumps({"entries": self.items}).encode()).entries, self.items)
+        # A JSON parser keeps the last of two equal keys and drops the other without a word.
+        repeated_key = ('{"entries":[{"id":"%s","id":"%s","site":"a","username":"b","password":"c","updated":1}]}'
+                        % (one["id"], one["id"])).encode()
+        for payload in (b"not json", b"[]", b"{}", b'{"items":[]}', b'{"entries":[],"extra":1}', b'{"entries":"x"}',
+                        b'{"entries":{}}', b"\xff\xfe", json.dumps({"entries": self.items}).encode("utf-16"),
+                        b'{"entries":[],"entries":[]}', repeated_key,
+                        json.dumps({"entries": [one, one]}).encode()):
+            with self.assertRaisesRegex(VaultError, "Invalid vault"):
+                opened(payload)
+        for member in (dict(one, extra=1), {k: v for k, v in one.items() if k != "id"}, dict(two, updated=1.5), "x"):
+            with self.assertRaisesRegex(VaultError, "Invalid entry"):
+                opened(json.dumps({"entries": [one, member]}).encode())
+
+    def test_invalid_entries_are_refused_on_write(self):
+        duplicate = [self.items[0], dict(self.items[0])]
+        for write in (lambda items: codec.create(items, PHRASE, params=FAST),
+                      lambda items: codec.save(self.opened, items)):
+            for items in (duplicate, tuple(self.items)):
+                with self.assertRaisesRegex(VaultError, "Invalid vault"):
+                    write(items)
+            for items in ([dict(self.items[0], extra=1)], [dict(site="a", username="b", password="c")]):
+                with self.assertRaisesRegex(VaultError, "Invalid entry"):
+                    write(items)
+
+    def test_payload_is_canonical_utf8_json(self):
+        parts = layout.unpack(self.data)
+        key = keys.derive(self.opened.master_key, b"content", parts.content_salt)
+        payload = keys.unseal(key, parts.nonce, parts.ciphertext, parts.aad)
+        self.assertEqual(payload, json.dumps({"entries": self.items}, ensure_ascii=False, sort_keys=True,
+                                             separators=(",", ":")).encode("utf-8"))
+        self.assertIn("₿".encode("utf-8"), payload)
+        # The order of the keys inside an entry must not change the bytes written.
+        shuffled = [dict(reversed(list(item.items()))) for item in self.items]
+        self.assertEqual(codec.save(self.opened, shuffled, rng=numbered()),
+                         codec.save(self.opened, self.items, rng=numbered()))
+
+    def test_save_keeps_slot_and_key_and_bumps_revision(self):
+        more = self.items + [entries.new_entry(**ITEM, now=500)]
+        written = codec.save(self.opened, more)
+        saved = codec.open_with_passphrase(written, PHRASE)
+        self.assertEqual(saved.entries, more)
+        self.assertEqual(saved.master_key, self.opened.master_key)
+        self.assertEqual(saved.header.slot, self.opened.header.slot)
+        self.assertEqual((saved.header.vault_id, saved.header.key_id),
+                         (self.opened.header.vault_id, self.opened.header.key_id))
+        self.assertEqual(saved.header.revision, 2)
+        self.assertEqual(codec.open_with_key(codec.save(saved, []), saved.master_key).header.revision, 3)
+        self.assertEqual(self.opened.entries, self.items)
+        self.assertNotEqual(layout.unpack(written).content_salt, layout.unpack(self.data).content_salt)
+
+    def test_change_passphrase_keeps_master_key(self):
+        changed = codec.change_passphrase(self.opened, NEXT, params=FAST)
+        with self.assertRaisesRegex(VaultError, "Cannot authenticate"):
+            codec.open_with_passphrase(changed, PHRASE)
+        after = codec.open_with_passphrase(changed, NEXT)
+        self.assertEqual((after.master_key, after.entries), (self.opened.master_key, self.items))
+        self.assertEqual((after.header.vault_id, after.header.key_id, after.header.revision),
+                         (self.opened.header.vault_id, self.opened.header.key_id, 2))
+        self.assertNotEqual(after.header.slot.salt, self.opened.header.slot.salt)
+        self.assertNotEqual(after.header.slot.wrapped, self.opened.header.slot.wrapped)
+        self.assertEqual(vault4.server_auth(after.master_key), vault4.server_auth(self.opened.master_key))
+        self.assertEqual(codec.open_with_key(changed, self.opened.master_key).entries, self.items)
+        with self.assertRaisesRegex(VaultError, "Passphrase required"):
+            codec.change_passphrase(self.opened, "", params=FAST)
+
+    def test_rotate_replaces_master_key_and_key_id(self):
+        rotated = codec.rotate(self.opened, PHRASE, params=FAST)
+        with self.assertRaisesRegex(VaultError, "Cannot authenticate"):
+            codec.open_with_key(rotated, self.opened.master_key)
+        after = codec.open_with_passphrase(rotated, PHRASE)
+        self.assertNotEqual(after.master_key, self.opened.master_key)
+        self.assertNotEqual(after.header.key_id, self.opened.header.key_id)
+        self.assertEqual((after.header.vault_id, after.header.revision, after.entries),
+                         (self.opened.header.vault_id, 2, self.items))
+        self.assertNotEqual(vault4.server_auth(after.master_key), vault4.server_auth(self.opened.master_key))
+        # The slot written before the rotation is bound to the old key id and opens nothing here.
+        old_slot = json.loads(layout.unpack(self.data).header)["slot"]
+        with self.assertRaisesRegex(VaultError, "Cannot authenticate"):
+            codec.open_with_passphrase(reheadered(rotated, slot=old_slot), PHRASE)
+
+    def test_rng_draw_order_is_part_of_the_format(self):
+        data = codec.create(self.items, PHRASE, params=FAST, rng=numbered())
+        opened, parts = codec.open_with_passphrase(data, PHRASE), layout.unpack(data)
+        self.assertEqual((opened.header.vault_id, opened.header.key_id, opened.master_key),
+                         ("00" * 16, "01" * 16, bytes([2]) * 32))
+        self.assertEqual((opened.header.slot.salt, opened.header.slot.nonce, parts.content_salt, parts.nonce),
+                         (bytes([3]) * 16, bytes([4]) * 12, bytes([5]) * 32, bytes([6]) * 12))
+
+        parts = layout.unpack(codec.save(opened, self.items, rng=numbered()))
+        self.assertEqual((parts.content_salt, parts.nonce), (bytes(32), bytes([1]) * 12))
+
+        changed = codec.change_passphrase(opened, NEXT, params=FAST, rng=numbered())
+        header, parts = codec.peek(changed), layout.unpack(changed)
+        self.assertEqual((header.slot.salt, header.slot.nonce, parts.content_salt, parts.nonce),
+                         (bytes(16), bytes([1]) * 12, bytes([2]) * 32, bytes([3]) * 12))
+
+        rotated = codec.rotate(opened, PHRASE, params=FAST, rng=numbered())
+        after, parts = codec.open_with_passphrase(rotated, PHRASE), layout.unpack(rotated)
+        self.assertEqual((after.header.key_id, after.master_key), ("00" * 16, bytes([1]) * 32))
+        self.assertEqual((after.header.slot.salt, after.header.slot.nonce, parts.content_salt, parts.nonce),
+                         (bytes([2]) * 16, bytes([3]) * 12, bytes([4]) * 32, bytes([5]) * 12))
+
+    def test_revision_cannot_pass_the_browser_integer_limit(self):
+        header = self.opened.header
+        top = codec.Opened(self.opened.master_key,
+                           layout.Header(header.vault_id, header.key_id, entries.MAX_INT, header.slot), self.items)
+        for write in (lambda: codec.save(top, self.items), lambda: codec.change_passphrase(top, NEXT, params=FAST),
+                      lambda: codec.rotate(top, PHRASE, params=FAST)):
+            with self.assertRaisesRegex(VaultError, "Invalid vault"):
+                write()
+
+    def test_size_limit(self):
+        huge = [entries.new_entry("s.example.invalid", "u", "x" * layout.MAX_BYTES, now=1)]
+        with self.assertRaisesRegex(VaultError, "Vault size limit reached"):
+            codec.create(huge, PHRASE, params=FAST)
+        with self.assertRaisesRegex(VaultError, "Vault size limit reached"):
+            codec.save(self.opened, huge)
