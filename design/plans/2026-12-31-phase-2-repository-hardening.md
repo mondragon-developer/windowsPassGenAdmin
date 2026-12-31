@@ -1016,7 +1016,7 @@ printf 'requests==2.19.1\n' > /tmp/known.txt
 /tmp/audit/bin/python -m pip_audit --strict --no-deps --disable-pip --progress-spinner off -r /tmp/known.txt
 ```
 
-Expected: `No known vulnerabilities found` from the first, with status 0. From the second, a table that names `PYSEC-2018-28`, with status 1: the proof step of the job, by hand. If it names a vulnerability, stop and report the package, the installed version and the advisory: which version to move to is a decision.
+Expected: `No known vulnerabilities found` from the first, with status 0. From the second, a table that names `PYSEC-2018-28`, with status 1: the proof step of the job, by hand. If the first names a vulnerability, stop and report the package, the installed version and the advisory: which version to move to is a decision.
 
 - [ ] **Step 3: Add the job**
 
