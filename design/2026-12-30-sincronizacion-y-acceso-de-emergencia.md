@@ -183,7 +183,11 @@ la llave que cifra los datos de las llaves que la abren.
   una llave en sesión no prueba nada sobre ellas (sección 7 del documento del
   formato). Un dispositivo que ya vio la rotación rechaza
   cualquier archivo de una época anterior, aunque la frase lo abra: así quien
-  conservó la llave retirada no puede hacerse pasar por la actual.
+  conservó la llave retirada no puede hacerse pasar por la actual. Lo que cada
+  dispositivo recuerda de un arranque a otro se guarda fuera del archivo y se
+  construye con la sincronización (fase 4). Antes de eso, en una sola
+  computadora, solo una sesión abierta rechaza una copia más vieja; al volver a
+  abrir con la frase se acepta, como hoy.
 - **Migración:** `VAULT3` se convierte a `VAULT4` con el mecanismo de
   actualización confirmada que ya existe. Un perfil con varias bóvedas las
   convierte todas juntas con el mecanismo de varios archivos de `rotation.py`,
