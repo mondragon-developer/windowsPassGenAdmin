@@ -36,7 +36,7 @@
 - Every workflow has, at top level, exactly `permissions:` with `contents: read`. A job that needs more says so itself. Every `actions/checkout` step sets `persist-credentials: false`.
 - No workflow uses `pull_request_target` or `workflow_run`. A workflow that runs on pull requests references no secret; the guard test reads this strictly, and refuses the word `secrets` anywhere in such a file.
 - No workflow uses a local action (`uses: ./…`): nothing would check what it runs.
-- A change to `.github/workflows/ci.yml`, other than another pin of an action it already uses, changes its digest in `tests/test_workflows.py` in the same commit. From Task 3 on the same holds for `.gitleaks.toml` and `tests/history_scan.py`.
+- A change to `.github/workflows/ci.yml`, other than another pin of an action it already uses, changes its digest in `tests/test_workflows.py` in the same commit. From Task 3 on the same holds for `.gitleaks.toml` and `tests/history_scan.py`, and from Task 4 on for `tests/dependency_audit.py`.
 - No file and no commit message carries an e-mail address, an account identifier of a service, a personal domain or a token. `SECURITY.md` gives no e-mail address.
 - Test data is fictitious: `example.invalid`, no personal names, domains, e-mails or account identifiers.
 - Public documents (`README.md`, `SECURITY.md`) are in English. Notes for the owner are in Spanish, under `design/`.
@@ -50,7 +50,7 @@
 1. **A pull request from a fork.** It must run the checks with a read-only token and reach no secret. `Checks` uses `pull_request` and references no secret; the guard tests refuse a secret in any workflow that runs on pull requests (Task 1) and notice if `Checks` stops running on them (Task 2).
 2. **An action or a tool that changes upstream under the same tag.** A moving tag would run new code with this repository's token. Every action is pinned to a commit (guard test, Task 1) and the scanner's archive is checked against a SHA-256 before it runs (Task 3).
 3. **A scanner that reports nothing because of its own configuration.** An allowlist that is too wide turns the scan into a formality. Before it reads the history, the `leaks` job gives the scanner a throwaway repository with a block shaped like a key in every directory, and fails unless every one is reported with this repository's configuration; the configuration and the script that runs the scanner are under the tripwire of Task 2 (Task 3).
-4. **A dependency that becomes vulnerable while nothing here changes.** No pull request would trigger the audit. The audit also runs weekly (Tasks 2 and 4), and it covers every pinned requirements file, its own included. It runs strictly, and only after the auditor has reported a pin with a known advisory, so that a feed that answers with nothing does not pass for a clean bill.
+4. **A dependency that becomes vulnerable while nothing here changes.** No pull request would trigger the audit. The audit also runs weekly (Tasks 2 and 4), and it covers every pinned requirements file, its own included. Left to itself the auditor passes over every pin that is for another system than the one it runs on, so the job reads the pins itself, asks about each file's pins separately and strictly, and accepts an answer only when it names every pin; and it does so only after the auditor has reported a pin with a known advisory, so that a feed that answers with nothing does not pass for a clean bill.
 5. **A workflow added later.** Someone adds a workflow with a moving tag or wide permissions. The guard test reads every file in `.github/workflows/`, so the new file fails the suite until it conforms (Task 1).
 
 ## What this plan leaves out
@@ -89,6 +89,7 @@ The plan proceeds with the default of each; none of them blocks a task.
 | `.gitleaks.toml` (new) | What the secret scanner may ignore, and why |
 | `tests/history_scan.py`, `tests/test_history_scan.py` (new) | The scan of every commit, judged without taking the scanner's word; the tests of that judgement and of the script around it |
 | `requirements-audit.in`, `requirements-audit.txt` (new) | The pinned auditor |
+| `tests/dependency_audit.py`, `tests/test_dependency_audit.py` (new) | The audit of every pin of every requirements file, judged without taking the auditor's word; its tests |
 | `.github/dependabot.yml` (new) | Weekly updates of the pinned actions |
 | `SECURITY.md` (new), `README.md` | How to report a vulnerability, what is protected, what is not |
 
@@ -982,14 +983,22 @@ What stays, and is not the scan's to solve: a git process that is killed without
 ### Task 4: An audit of the pinned dependencies, and updates for the pinned actions
 
 **Files:**
-- Create: `requirements-audit.in`, `requirements-audit.txt`, `.github/dependabot.yml`
+- Create: `requirements-audit.in`, `requirements-audit.txt`, `.github/dependabot.yml`, `tests/dependency_audit.py`, `tests/test_dependency_audit.py`
 - Modify: `.github/workflows/ci.yml`, `tests/test_workflows.py`, `README.md`
 
 **Interfaces:**
-- Consumes: the workflow of Task 2.
-- Produces: the job `audit` ("Dependencies without known vulnerabilities").
+- Consumes: the workflow of Task 2 and the tripwire as Task 3 left it.
+- Produces: the job `audit` ("Dependencies without known vulnerabilities"). `tests/dependency_audit.py`, run as `python tests/dependency_audit.py` from an environment that has the pinned auditor, with `pins(text) -> list[tuple[str, str]]`, `trouble(pinned, status, entries, known=None) -> list[str]`, the judgement of one answer, and `main(auditor=AUDITOR, root=ROOT, files=FILES) -> int`.
 
-pip-audit has one way of ending in success without having audited, seen with the pinned version: a package it cannot look up is left out, with a note, and the run still ends in success. `--strict` turns that into a failure. And nothing in a clean result says that the advisory feed answered with advisories at all. So the job first asks the auditor about one pin with a known advisory, `requests==2.19.1` and `PYSEC-2018-28`, and goes on only when the auditor fails on it and names that advisory. That pin is written to the runner's temporary folder; it is not a dependency of anything here.
+**What the auditor does not do by itself.** Each of these was seen with the pinned version, pip-audit 2.10.1:
+
+- Given the requirements files as they are, it leaves out every package whose line carries a condition that is false where it runs. On the Linux runner that is `pefile` and `pywin32-ctypes` (Windows only) and `macholib` (macOS only): three of the packages that build the released application. It does not say that it left them out, and `--strict` does not change it.
+- Without `--strict`, a package it cannot look up is left out with a note, and the run ends in success.
+- Given several files at once, it takes them for one set, and fails as soon as two files pin one package at different versions. Three packages are pinned in two files each today, at the same version only because the files were compiled on the same day.
+- An empty file is a clean result.
+- Nothing in a clean result shows that the advisory feed answered with advisories at all.
+
+So the job does not hand the files to the auditor. It runs `tests/dependency_audit.py`, which reads the pins of each file itself, whatever condition their lines carry, asks the auditor about each file's pins separately and strictly, and counts an answer only when it names every pin it was asked about, each without an advisory. Before any file, the auditor is asked about one pin with a known advisory, `requests==2.19.1` and `PYSEC-2018-28`, and has to name it. That pin is written to a temporary folder; it is not a dependency of anything here.
 
 - [ ] **Step 1: Pin the auditor**
 
@@ -1007,18 +1016,291 @@ uv pip compile requirements-audit.in --python-version 3.11 --universal --generat
 
 Expected: `requirements-audit.txt` begins with the two comment lines that name this command, and every requirement in it carries `--hash=sha256:` lines.
 
-- [ ] **Step 2: See the audit pass here**
+- [ ] **Step 2: Write the failing tests**
+
+`tests/test_dependency_audit.py`, whole file:
+
+```python
+"""`dependency_audit.py`: an answer of the auditor counts only when it names every pin it was asked about."""
+import contextlib
+import io
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+from dependency_audit import FILES, ROOT, main, pins, trouble
+
+COMPILED = """\
+# This file was autogenerated by uv via the following command:
+#    uv pip compile requirements.in --python-version 3.11 --universal --generate-hashes -o requirements.txt
+cffi==2.1.1 ; platform_python_implementation != 'PyPy' \\
+    --hash=sha256:aa \\
+    --hash=sha256:bb
+    # via cryptography
+Flask==3.1.2 \\
+    --hash=sha256:cc
+pywin32-ctypes==0.2.3 ; sys_platform == 'win32' \\
+    --hash=sha256:dd
+typing_extensions==4.16.0
+"""
+PINNED = [("cffi", "2.1.1"), ("flask", "3.1.2"), ("pywin32-ctypes", "0.2.3"), ("typing-extensions", "4.16.0")]
+
+
+def answer(*names, advisory=None):
+    return [dict(name=name, version=version, vulns=[advisory] if advisory and name == "flask" else [])
+            for name, version in PINNED if name in names or not names]
+
+
+class Pins(unittest.TestCase):
+    def test_every_pin_is_read_whatever_condition_its_line_carries(self):
+        self.assertEqual(pins(COMPILED), PINNED)
+
+    def test_every_compiled_requirements_file_of_the_repository_is_audited(self):
+        compiled = [path.relative_to(ROOT).as_posix() for folder in (ROOT, ROOT / "tests") for path in sorted(folder.glob("*.txt"))
+                    if path.read_text(encoding="utf-8").startswith("# This file was autogenerated by uv")]
+        self.assertEqual(sorted(compiled), sorted(FILES))
+
+
+class Answer(unittest.TestCase):
+    """The answer about a file names every pin of the file, each without an advisory, and ends in success."""
+
+    def test_an_answer_that_names_every_pin_without_an_advisory_counts(self):
+        self.assertEqual(trouble(PINNED, 0, answer()), [])
+
+    def test_an_advisory_is_named_with_the_release_that_fixes_it(self):
+        found = trouble(PINNED, 1, answer(advisory=dict(id="PYSEC-0000-1", fix_versions=["3.1.3", "3.2.0"])))
+        self.assertEqual(found, ["flask 3.1.2 has PYSEC-0000-1, fixed in 3.1.3, 3.2.0", "the auditor ended with status 1, not 0"])
+
+    def test_every_way_of_auditing_less_than_was_asked_is_refused(self):
+        skipped = answer("cffi", "flask", "typing-extensions") + [dict(name="pywin32-ctypes", skip_reason="not found")]
+        cases = {
+            "a pin for another system left out": (PINNED, 0, answer("cffi", "flask", "typing-extensions")),
+            "a pin that could not be looked up": (PINNED, 0, skipped),
+            "no answer": (PINNED, 1, None),
+            "a clean answer from an auditor that failed": (PINNED, 1, answer()),
+            "a file without a pin": ([], 0, []),
+        }
+        for name, (pinned, status, entries) in cases.items():
+            with self.subTest(name):
+                self.assertNotEqual(trouble(pinned, status, entries), [])
+
+
+class Proof(unittest.TestCase):
+    """Asked about a pin with a known advisory, the auditor names that advisory and ends in failure."""
+
+    KNOWN = [("requests", "2.19.1")]
+
+    def named(self, *advisories):
+        return [dict(name="requests", version="2.19.1", vulns=[dict(id=advisory, fix_versions=["2.20.0"]) for advisory in advisories])]
+
+    def test_the_known_advisory_named_counts(self):
+        self.assertEqual(trouble(self.KNOWN, 1, self.named("PYSEC-2018-28", "PYSEC-2023-74"), "PYSEC-2018-28"), [])
+
+    def test_every_way_of_proving_nothing_is_refused(self):
+        cases = {
+            "a feed that answers with nothing": (0, self.named()),
+            "another advisory only": (1, self.named("PYSEC-2023-74")),
+            "the advisory named by an auditor that ended in success": (0, self.named("PYSEC-2018-28")),
+            "no answer": (1, None),
+        }
+        for name, (status, entries) in cases.items():
+            with self.subTest(name):
+                self.assertNotEqual(trouble(self.KNOWN, status, entries, "PYSEC-2018-28"), [])
+
+
+STAND_IN = '''\
+"""Stands in for the auditor: it answers for every pin it is asked about, except as STAND_IN tells it."""
+import json, os, sys
+
+asked = {"--strict", "--no-deps", "--disable-pip"}
+if not asked <= set(sys.argv):
+    sys.exit("the auditor was not asked for " + ", ".join(sorted(asked - set(sys.argv))))
+how = os.environ["STAND_IN"]
+lines = open(sys.argv[sys.argv.index("-r") + 1], encoding="utf-8").read().split()
+entries = [dict(name=line.split("==")[0], version=line.split("==")[1], vulns=[]) for line in lines]
+for entry in entries:
+    if entry["name"] == "requests" and how != "a silent feed":
+        entry["vulns"] = [dict(id="PYSEC-2018-28", fix_versions=["2.20.0"])]
+    if entry["name"] == "flask" and how == "an advisory":
+        entry["vulns"] = [dict(id="PYSEC-0000-1", fix_versions=[])]
+if how == "one left out":
+    entries = [entry for entry in entries if entry["name"] != "pywin32-ctypes"]
+with open(sys.argv[sys.argv.index("--output") + 1], "w", encoding="utf-8") as answer:
+    json.dump(dict(dependencies=entries, fixes=[]), answer)
+sys.exit(1 if any(entry["vulns"] for entry in entries) else 0)
+'''
+
+
+class Run(unittest.TestCase):
+    """The whole script, from the files to the status it ends with, with a program standing in for the auditor."""
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        (self.root / "requirements.txt").write_text(COMPILED, encoding="utf-8")
+        (self.root / "stand_in.py").write_text(STAND_IN, encoding="utf-8")
+
+    def run_with(self, how):
+        with mock.patch.dict(os.environ, STAND_IN=how), contextlib.redirect_stdout(io.StringIO()) as said:
+            status = main([sys.executable, str(self.root / "stand_in.py")], self.root, ["requirements.txt"])
+        return status, said.getvalue()
+
+    def test_an_auditor_that_proves_itself_and_answers_for_every_pin_passes(self):
+        status, said = self.run_with("honest")
+        self.assertEqual((status, said.splitlines()[:2]), (0, [
+            "A pin with a known advisory (requests 2.19.1, PYSEC-2018-28): reported.",
+            "requirements.txt: 4 pins, every one audited, none with a known advisory."]), said)
+
+    def test_a_feed_that_answers_with_nothing_fails(self):
+        status, said = self.run_with("a silent feed")
+        self.assertEqual(status, 1)
+        self.assertIn("PROBLEM: with the known pin, the auditor did not name PYSEC-2018-28", said)
+
+    def test_a_pin_left_out_of_the_answer_fails(self):
+        status, said = self.run_with("one left out")
+        self.assertEqual(status, 1)
+        self.assertIn("PROBLEM: requirements.txt: pywin32-ctypes 0.2.3 was not audited", said)
+
+    def test_an_advisory_for_a_pin_fails(self):
+        status, said = self.run_with("an advisory")
+        self.assertEqual(status, 1)
+        self.assertIn("PROBLEM: requirements.txt: flask 3.1.2 has PYSEC-0000-1, fixed in no release yet", said)
+
+
+if __name__ == "__main__":
+    unittest.main()
+```
+
+- [ ] **Step 3: Run them to see them fail**
+
+Run: `python -m unittest discover -s tests -p "test_dependency_audit.py" -v`
+Expected: one error, `ModuleNotFoundError: No module named 'dependency_audit'`.
+
+- [ ] **Step 4: Write the script**
+
+`tests/dependency_audit.py`, whole file:
+
+```python
+"""Audits every pinned requirements file for known vulnerabilities; the `audit` job of `Checks` runs it.
+
+    python tests/dependency_audit.py
+
+Left to itself the auditor fails open. Given the files as they are, it leaves out every package
+whose line says "only on Windows" or "only on macOS", because it runs on Linux, and does not say
+so. It leaves out a package it cannot look up, unless told to be strict. And nothing in a clean
+answer shows that the advisory feed answered at all. So nothing here takes its word. First the
+auditor is asked about one pin with a known advisory, and has to name it. Then each file is
+audited by itself, from the list of its pins without their conditions, and the answer has to name
+every one of them, each without an advisory.
+"""
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+FILES = ["requirements.txt", "requirements-build.txt", "tests/browser.txt", "requirements-audit.txt"]
+KNOWN = ("requests", "2.19.1", "PYSEC-2018-28")  # a pin, and an advisory it has carried since 2018
+AUDITOR = [sys.executable, "-m", "pip_audit"]
+OPTIONS = ["--strict", "--no-deps", "--disable-pip", "--progress-spinner", "off", "--format", "json"]
+
+
+def canonical(name):
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def pins(text):
+    """Every `name==version` of a compiled requirements file, whatever condition its line carries."""
+    lines = re.findall(r"(?m)^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?==([^\s;\\]+)", text)
+    return [(canonical(name), version) for name, version in lines]
+
+
+def ask(auditor, pinned, scratch):
+    """One run of the auditor over a list of pins: its status, what it answered (None without an answer) and what it printed."""
+    asked, answer = scratch / "pins.txt", scratch / "answer.json"
+    asked.write_text("".join(f"{name}=={version}\n" for name, version in pinned), encoding="utf-8")
+    answer.unlink(missing_ok=True)
+    done = subprocess.run([*auditor, *OPTIONS, "--output", str(answer), "-r", str(asked)], capture_output=True, text=True)
+    entries = json.loads(answer.read_text(encoding="utf-8"))["dependencies"] if answer.exists() else None
+    return done.returncode, entries, done.stdout + done.stderr
+
+
+def trouble(pinned, status, entries, known=None):
+    """What keeps an answer from counting, one sentence each. `known` is the advisory it had to name, or nothing."""
+    if entries is None:
+        return [f"the auditor gave no answer and ended with status {status}"]
+    found = [] if pinned else ["there is not one pin to audit"]
+    audited = {canonical(entry["name"]): entry for entry in entries if "vulns" in entry}
+    found += [f"{name} {version} was not audited" for name, version in pinned if name not in audited]
+    advisories = [(entry, advisory) for entry in audited.values() for advisory in entry["vulns"]]
+    if known:
+        if known not in [advisory["id"] for entry, advisory in advisories]:
+            found.append(f"the auditor did not name {known}")
+    else:
+        found += [f"{entry['name']} {entry['version']} has {advisory['id']}, fixed in {', '.join(advisory['fix_versions']) or 'no release yet'}"
+                  for entry, advisory in advisories]
+    if status != (1 if known else 0):
+        found.append(f"the auditor ended with status {status}, not {1 if known else 0}")
+    return found
+
+
+def main(auditor=AUDITOR, root=ROOT, files=FILES):
+    """Runs the proof and the audit of every file, and returns the status to end with."""
+    found = []
+    with tempfile.TemporaryDirectory() as scratch:
+        name, version, advisory = KNOWN
+        status, entries, printed = ask(auditor, [(name, version)], Path(scratch))
+        proof = trouble([(name, version)], status, entries, advisory)
+        print(f"A pin with a known advisory ({name} {version}, {advisory}):", "NOT reported.\n" + printed if proof else "reported.")
+        found += [f"with the known pin, {sentence}" for sentence in proof]
+        for file in files:
+            pinned = pins((root / file).read_text(encoding="utf-8"))
+            status, entries, printed = ask(auditor, pinned, Path(scratch))
+            wrong = trouble(pinned, status, entries)
+            print(f"{file}: {len(pinned)} pins,", "NOT a clean answer.\n" + printed if wrong else "every one audited, none with a known advisory.")
+            found += [f"{file}: {sentence}" for sentence in wrong]
+    for sentence in found:
+        print("PROBLEM:", sentence)
+    print(f"{len(found)} problem(s): this is not a clean audit." if found else "No pinned dependency with a known vulnerability.")
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+```
+
+- [ ] **Step 5: Run the tests to see them pass**
+
+Run: `python -m unittest discover -s tests -p "test_dependency_audit.py" -v`
+Expected: 11 tests, OK. They need no auditor: the four of the class `Run` drive the whole script with a small program that stands in for it.
+
+- [ ] **Step 6: See the audit pass here**
 
 ```bash
 python -m venv /tmp/audit && /tmp/audit/bin/python -m pip install --disable-pip-version-check --no-input --require-hashes -r requirements-audit.txt
-/tmp/audit/bin/python -m pip_audit --strict --require-hashes --disable-pip --progress-spinner off -r requirements.txt -r requirements-build.txt -r tests/browser.txt -r requirements-audit.txt
-printf 'requests==2.19.1\n' > /tmp/known.txt
-/tmp/audit/bin/python -m pip_audit --strict --no-deps --disable-pip --progress-spinner off -r /tmp/known.txt
+/tmp/audit/bin/python tests/dependency_audit.py
 ```
 
-Expected: `No known vulnerabilities found` from the first, with status 0. From the second, a table that names `PYSEC-2018-28`, with status 1: the proof step of the job, by hand. If the first names a vulnerability, stop and report the package, the installed version and the advisory: which version to move to is a decision.
+Expected, with status 0:
 
-- [ ] **Step 3: Add the job**
+```
+A pin with a known advisory (requests 2.19.1, PYSEC-2018-28): reported.
+requirements.txt: 12 pins, every one audited, none with a known advisory.
+requirements-build.txt: 8 pins, every one audited, none with a known advisory.
+tests/browser.txt: 4 pins, every one audited, none with a known advisory.
+requirements-audit.txt: 29 pins, every one audited, none with a known advisory.
+No pinned dependency with a known vulnerability.
+```
+
+If it names an advisory for a pin of the repository, stop and report the package, the pinned version and the advisory: which version to move to is a decision.
+
+- [ ] **Step 7: Add the job, and put the script under the tripwire**
 
 In `.github/workflows/ci.yml`, after the `leaks` job (at the end of the file, after one empty line):
 
@@ -1036,23 +1318,19 @@ In `.github/workflows/ci.yml`, after the `leaks` job (at the end of the file, af
           python-version: '3.11'
       - name: Install the pinned auditor
         run: python -m pip install --disable-pip-version-check --no-input --require-hashes -r requirements-audit.txt
-      - name: Prove that the auditor reports a pin with a known advisory
-        run: |
-          printf 'requests==2.19.1\n' > "$RUNNER_TEMP/known.txt"
-          if python -m pip_audit --strict --no-deps --disable-pip --progress-spinner off -r "$RUNNER_TEMP/known.txt" > "$RUNNER_TEMP/known.out" 2>&1; then
-            echo "The auditor ended in success on a pin with known advisories."
-            exit 1
-          fi
-          grep "PYSEC-2018-28" "$RUNNER_TEMP/known.out"
-      - name: Audit every pinned requirements file
-        run: >-
-          python -m pip_audit --strict --require-hashes --disable-pip --progress-spinner off
-          -r requirements.txt -r requirements-build.txt -r tests/browser.txt -r requirements-audit.txt
+      - name: Prove the auditor on a pin with a known advisory, then audit every pin of every requirements file
+        run: python tests/dependency_audit.py
 ```
 
-The workflow changed on purpose, so in `tests/test_workflows.py`, in `AGREED`, the digest of `.github/workflows/ci.yml` becomes `1c9cf20c1c6a4012cbfb7ecd5f9ea9f7749daf7826316486c5847e22be49e803`.
+In `tests/test_workflows.py`, in `AGREED`, the digest of `.github/workflows/ci.yml` becomes `5c1a66f2da5d92d2c846ab912b92115e0cfd284bdbf1a38d46faa1ae63e3c682`, a fourth entry is added after the one of `tests/history_scan.py`:
 
-- [ ] **Step 4: Let Dependabot propose updates of the pinned actions**
+```python
+        "tests/dependency_audit.py": "667bf678c9e38f7c86c962c6779ec38dd137b1aeca78894e4f935935b536aa37",
+```
+
+and the comment above `AGREED` ends "and of the two scripts that run the scanner and the auditor."
+
+- [ ] **Step 8: Let Dependabot propose updates of the pinned actions**
 
 `.github/dependabot.yml`, whole file:
 
@@ -1063,34 +1341,42 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      actions:
+        patterns:
+          - "*"
 ```
 
-- [ ] **Step 5: Update the README**
+The group makes one pull request a week for all the actions together, and so one run of `Checks` where each action by itself would cost one.
+
+- [ ] **Step 9: Update the README**
 
 All four jobs exist now, so the README can describe them.
 
 In "Updates and builds", after the code block with `python -m unittest discover -s tests -v`, add this paragraph:
 
-"Every pull request runs the `Checks` workflow: the suite on Linux with warnings as errors, the packaged check below on Windows and macOS, a scan of the whole history for secrets, and an audit of the pinned dependencies. The scan is `tests/history_scan.py`, which first proves the scanner on planted keys; with gitleaks installed, `python tests/history_scan.py gitleaks` runs it here. `tests/test_workflows.py` keeps the workflows themselves to the rules: every action pinned to a commit, a read-only token unless a job says otherwise, and no secret within reach of a pull request. It also fails when `Checks` itself, the scanner's configuration or the script that runs the scanner changes, until the digest it holds is changed in the same commit; another pin of an action it already uses is the one change that needs no such step, so that Dependabot's proposals pass."
+"Every pull request runs the `Checks` workflow: the suite on Linux with warnings as errors, the packaged check below on Windows and macOS, a scan of the whole history for secrets, and an audit of the pinned dependencies. The scan is `tests/history_scan.py`, which first proves the scanner on planted keys; with gitleaks installed, `python tests/history_scan.py gitleaks` runs it here. The audit is `tests/dependency_audit.py`, which first proves the auditor on a pin with a known advisory and then asks about every pin of every requirements file, whatever system the pin is for; it runs from an environment made from `requirements-audit.txt`. `tests/test_workflows.py` keeps the workflows themselves to the rules: every action pinned to a commit, a read-only token unless a job says otherwise, and no secret within reach of a pull request. It also fails when `Checks` itself, the scanner's configuration or one of those two scripts changes, until the digest it holds is changed in the same commit; another pin of an action it already uses is the one change that needs no such step, so that Dependabot's proposals pass."
 
 In "Browser and build checks", the last paragraph ends with "Review dependency changes before rebuilding." Add after it: "`requirements-audit.txt` pins the auditor that the `Checks` workflow runs over every requirements file, and is refreshed the same way."
 
-- [ ] **Step 6: Run the suite**
+- [ ] **Step 10: Run the suite**
 
 Run: `python -W error -m unittest discover -s tests -v`
-Expected: 153 tests, OK.
+Expected: 164 tests, OK.
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 11: Commit**
 
 ```bash
-git add requirements-audit.in requirements-audit.txt .github/dependabot.yml .github/workflows/ci.yml tests/test_workflows.py README.md
+git add requirements-audit.in requirements-audit.txt .github/dependabot.yml .github/workflows/ci.yml tests/dependency_audit.py tests/test_dependency_audit.py tests/test_workflows.py README.md
 git commit -m "Audit the pinned dependencies on every change and every week"
 ```
 
-- [ ] **Step 8: See it run (the controller does this)**
+- [ ] **Step 12: See it run (the controller does this)**
 
 Push the working branch and read the run that pull request 1 starts.
-Expected: all five checks succeed: `Suite on Linux`, `Packaged app on windows-latest`, `Packaged app on macos-latest`, `No secret in the history`, `Dependencies without known vulnerabilities`.
+Expected: all five checks succeed: `Suite on Linux`, `Packaged app on windows-latest`, `Packaged app on macos-latest`, `No secret in the history`, `Dependencies without known vulnerabilities`. The last one prints the six lines of Step 6.
+
+**Amended after the task review.** The job first given here handed the four files to the auditor in one command, after a step that proved the auditor on the known pin. The plan's author had probed the auditor for ways of passing without auditing, and found one. The review found the one that mattered: the auditor silently leaves out every pin whose line carries a condition that is false on Linux, so the three Windows and macOS packages of the build were never looked at, and the job was green. It also found the job would fail for no reason of its own as soon as two files disagreed on a shared package, and that an empty file passed. The fix is the one of Task 3: the logic moved out of the workflow into a script that compares what it asked with what it was answered, with tests of its own, and the script is under the tripwire. Dependabot's proposals are grouped, which the review suggested for the cost of the runs.
 
 ---
 
@@ -1159,7 +1445,7 @@ At the end of "Security boundaries", add a line of its own: "How to report a vul
 - [ ] **Step 3: Run the suite**
 
 Run: `python -W error -m unittest discover -s tests -v`
-Expected: 153 tests, OK.
+Expected: 164 tests, OK.
 
 - [ ] **Step 4: Commit**
 
