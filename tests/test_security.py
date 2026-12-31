@@ -8,6 +8,7 @@ from pathlib import Path
 import stat
 import string
 import tempfile
+import unicodedata
 import unittest
 from unittest.mock import patch
 
@@ -15,13 +16,29 @@ from cryptography.fernet import Fernet
 from filelock import FileLock
 
 import app
-from src import cli, password_utils as store, sessions, vault, web_app as web
+from src import cli, password_utils as store, sessions, vault, vault4, vaults, web_app as web
 
 
 MASTER = "pelican lantern canyon frost"
 NEXT = "cobalt meadow pebble evening"
 ITEM = dict(site="example.invalid", username="demo", password='  á<&"₿, test  ')
+OTHER = dict(ITEM, site="second.invalid")
 HOST = "127.0.0.1:5000"
+
+
+def vault3(records, secret):
+    """A 1.2.2 file, written here without the app's own writer."""
+    salt = os.urandom(16)
+    key = Fernet.generate_key()
+    wrapping = base64.urlsafe_b64encode(hashlib.pbkdf2_hmac("sha256", secret.encode(), salt, 600_000))
+    return b"[VAULT3]" + b"$".join((base64.b64encode(salt), Fernet(wrapping).encrypt(key),
+                                     Fernet(key).encrypt(json.dumps(records).encode())))
+
+
+def verifier(secret, count=600_000):
+    salt = os.urandom(16)
+    digest = hashlib.pbkdf2_hmac("sha256", secret.encode(), salt, count)
+    return "$".join(("pbkdf2_sha256", str(count), base64.b64encode(salt).decode(), base64.b64encode(digest).decode()))
 
 
 class Profile(unittest.TestCase):
@@ -31,6 +48,7 @@ class Profile(unittest.TestCase):
         self.home = Path(directory.name).resolve()
         self.config = self.home / ".env"
         self.path = self.home / "active.vault"
+        self.second = self.home / "secondary.vault"
         for name, value in dict(HOME=self.home, ENV_FILE_PATH=self.config,
                                 _lock=FileLock(str(self.home / ".lock"), timeout=5),
                                 DEFAULT_PASSWORD_FILE=str(self.path)).items():
@@ -48,8 +66,30 @@ class Profile(unittest.TestCase):
         self.path.write_bytes(b"[SALT]" + (b"200000$" if header else b"") +
                               base64.b64encode(salt) + b"\n[ENC2]" + token + b"\n")
 
-    def entries(self, secret=MASTER):
-        return [json.loads(s) for s in store.read_passwords(self.path, secret)]
+    def vault3_profile(self, records=(ITEM,), second=None, secret=MASTER):
+        """A 1.2.2 profile: a verifier in the settings and VAULT3 files under one phrase."""
+        self.path.write_bytes(vault3(list(records), secret))
+        values = dict(APP_PIN_HASH=verifier(secret), PASSWORD_FILE_PATH=str(self.path), VAULT_REQUIRED="1")
+        if second is not None:
+            self.second.write_bytes(vault3(list(second), secret))
+            values.update(PASSWORD_FILE_PATH=str(self.second), OTHER_VAULTS=json.dumps([str(self.path)]))
+        store._write_env_file(values)
+
+    def entries(self, secret=MASTER, path=None):
+        path = path or self.path
+        return [json.loads(s) for s in store.read_passwords(path, store.open_file(path, secret))]
+
+    def opened(self, secret=MASTER, path=None):
+        return vault4.open_with_passphrase(Path(path or self.path).read_bytes(), secret)
+
+    def assert_current(self, *paths):
+        config = self.config.read_bytes()
+        self.assertIn(b"VAULT_FORMAT=4\n", config)
+        for stale in (b"APP_PIN", b"PENDING_", b"ROTATION=", b"_DIGEST="):
+            self.assertNotIn(stale, config)
+        for path in paths or (self.path,):
+            self.assertTrue(Path(path).read_bytes().startswith(b"[VAULT4]"))
+        self.assertFalse(list(self.home.glob(".securepass-*")))
 
 
 class Storage(Profile):
@@ -70,12 +110,92 @@ class Storage(Profile):
         for pin in (None, "", "1234", " " * 15, "x" * 20, "y" * 257, 1):
             with self.assertRaises(ValueError):
                 store.set_pin(pin)
+        # Only a key that opened the vault writes to it. A passphrase in its place is refused.
+        for held in (None, "", MASTER, 1, object()):
             with self.assertRaises(ValueError):
-                store.save_password(**ITEM, file_path=self.path, pin=pin)
+                store.save_password(**ITEM, file_path=self.path, held=held)
             with self.assertRaises(ValueError):
-                store.create_and_save_password("demo", "test", file_path=self.path, pin=pin)
+                store.create_and_save_password("demo", "test", file_path=self.path, held=held)
+            with self.assertRaises(ValueError):
+                store.read_passwords(self.path, held)
         self.assertFalse(self.path.exists())
         self.assertFalse(self.config.exists())
+
+    def test_a_new_profile_has_no_verifier_and_unlocks_by_the_slot(self):
+        store.set_pin(MASTER)
+        lines = self.config.read_text(encoding="utf-8").splitlines()
+        self.assertCountEqual(lines, ["VAULT_FORMAT=4", f"PASSWORD_FILE_PATH={self.path}", "VAULT_REQUIRED=1"])
+        self.assert_current()
+        self.assertTrue(store.has_pin())
+        self.assertEqual(store.profile_id(), ("4", str(self.path)))
+        held = store.unlock(MASTER)
+        self.assertIsInstance(held, vaults.Held)
+        self.assertEqual(held.header, self.opened().header)
+        self.assertEqual(self.opened().header.slot.params, vault4.KdfParams())
+        self.assertIsNone(store.unlock(NEXT))
+        self.assertTrue(store.verify_pin(MASTER))
+        self.assertFalse(store.verify_pin(NEXT))
+        self.assertFalse(store.requires_upgrade(MASTER))
+        self.assertTrue(store.requires_upgrade("1234"))
+        with self.assertRaisesRegex(store.VaultError, "Already configured"):
+            store.set_pin(NEXT)
+        # What cannot be a passphrase is refused before any key is derived.
+        with patch.object(vaults, "unlock", side_effect=AssertionError):
+            for bad in (None, "", 1, b"bytes", "x" * 4097):
+                self.assertIsNone(store.unlock(bad))
+                self.assertFalse(store.verify_pin(bad))
+
+    def test_a_profile_from_a_newer_app_is_refused_untouched(self):
+        store.set_pin(MASTER)
+        for line in ("VAULT_FORMAT=5", "VAULT_FORMAT=4\nPENDING_FORMAT=5"):
+            self.config.write_text(f"{line}\nPASSWORD_FILE_PATH={self.path}\nVAULT_REQUIRED=1\n", encoding="utf-8")
+            before = self.config.read_bytes(), self.path.read_bytes()
+            for use in (store.has_pin, store.profile_id, store.get_password_file_path, lambda: store.unlock(MASTER),
+                        lambda: store.verify_pin(MASTER), lambda: store.set_pin(MASTER),
+                        lambda: store.change_pin(MASTER, NEXT)):
+                with self.assertRaisesRegex(store.VaultError, "newer SecurePass"):
+                    use()
+            self.assertEqual(before, (self.config.read_bytes(), self.path.read_bytes()))
+
+    def test_setup_adopts_a_vault_found_without_its_settings(self):
+        self.path.write_bytes(vaults.fresh([ITEM], MASTER))
+        with self.assertRaisesRegex(store.VaultError, "Cannot authenticate"):
+            store.set_pin(NEXT)
+        self.assertFalse(self.config.exists())
+        store.set_pin(MASTER)
+        self.assert_current()
+        self.assertEqual(self.entries(), [ITEM])
+        # An older vault becomes an older profile, which can only be upgraded.
+        self.config.unlink()
+        self.path.write_bytes(vault3([ITEM, OTHER], MASTER))
+        with self.assertRaises(store.VaultError):
+            store.set_pin(NEXT)
+        self.assertFalse(self.config.exists())
+        store.set_pin(MASTER)
+        self.assertNotIn(b"VAULT_FORMAT", self.config.read_bytes())
+        self.assertTrue(store.verify_pin(MASTER))
+        self.assertTrue(store.requires_upgrade(MASTER))
+        self.assertIsNone(store.unlock(MASTER))
+        store.change_pin(MASTER, NEXT)
+        self.assert_current()
+        self.assertEqual(self.entries(NEXT), [ITEM, OTHER])
+
+    def test_new_passphrases_follow_the_rule(self):
+        # The rule refuses code points this Unicode version has not assigned. A newer Python
+        # would accept some of them, so the rule would need a table of Unicode 14 instead.
+        self.assertEqual(unicodedata.unidata_version, "14.0.0")
+        store.set_pin(MASTER)
+        for bad in ("unassigned \u0378 code point here", "newer emoji \U0001FAE8 in the phrase",
+                    "lone surrogate \ud800 in the phrase", "tab\tinside the passphrase", "short", "z" * 15):
+            self.assertFalse(store.strong_passphrase(bad), ascii(bad))
+            with self.assertRaisesRegex(store.VaultError, "Use a unique passphrase"):
+                store.change_pin(MASTER, bad)
+        self.assertTrue(store.verify_pin(MASTER))
+        spanish = "contraseña larga con eñe y más"
+        store.change_pin(MASTER, spanish)
+        # Composed and decomposed typing of one passphrase open the same vault.
+        self.assertIsNotNone(store.unlock(unicodedata.normalize("NFD", spanish)))
+        self.assertIsNone(store.unlock(MASTER))
 
     def test_cli_both_launchers(self):
         for launcher in (app.run_cli, cli.main):
@@ -88,6 +208,7 @@ class Storage(Profile):
             self.assertEqual(len(entry["password"]), 24)
             self.assertNotIn(entry["password"].encode(), self.path.read_bytes())
         self.assertNotIn(MASTER.encode(), self.config.read_bytes())
+        self.assert_current()
         if os.name == "posix":
             for path in (self.config, self.path):
                 self.assertEqual(path.stat().st_mode & 0o077, 0)
@@ -99,47 +220,136 @@ class Storage(Profile):
             self.assertEqual(cli.main(), 1)
         self.assertEqual(self.entries(), [])
 
-    def test_wrong_secret_and_incomplete_file_do_not_modify(self):
-        store.save_password(**ITEM, file_path=self.path, pin=MASTER)
+    def test_cli_upgrades_an_older_profile_then_follows_a_new_path(self):
+        self.vault3_profile()
+        other = self.home / "console.vault"
+        # Wrong phrase first, then the upgrade (old phrase, new phrase twice), then the phrase for the path change.
+        phrases = ["incorrect phrase of the day", MASTER, NEXT, NEXT, NEXT]
+        answers = ["y", "3", str(other), "1", "example.invalid", "demo", "24", "y", "2", "4"]
+        with patch.object(cli, "getpass", side_effect=phrases), patch("builtins.input", side_effect=answers), \
+                patch("builtins.print") as printed:
+            self.assertEqual(cli.main(), 0)
+        self.assert_current(self.path, other)
+        self.assertEqual(self.entries(NEXT), [ITEM])
+        self.assertEqual([e["site"] for e in self.entries(NEXT, other)], ["example.invalid"])
+        self.assertEqual(Path(store.get_password_file_path()), other)
+        shown = " ".join(str(part) for call in printed.call_args_list for part in call.args)
+        for secret in (MASTER, NEXT):
+            self.assertNotIn(secret, shown)
+        # Declining the upgrade changes nothing.
+        self.config.unlink()
+        self.vault3_profile()
+        before = self.config.read_bytes(), self.path.read_bytes()
+        with patch.object(cli, "getpass", return_value=MASTER), patch("builtins.input", return_value="n"), \
+                patch("builtins.print"):
+            self.assertEqual(cli.main(), 0)
+        self.assertEqual(before, (self.config.read_bytes(), self.path.read_bytes()))
+
+    def test_cli_save_stops_when_the_vault_changed_under_it(self):
+        store.set_pin(MASTER)
+
+        def answer(question):
+            if question.startswith("Save"):
+                store.change_pin(MASTER, NEXT)  # another process changes the passphrase before the save
+                return "y"
+            return {"Choos": "1", "Site:": "example.invalid", "Usern": "demo", "Lengt": ""}[question[:5]]
+
+        with patch.object(cli, "getpass", return_value=MASTER), patch("builtins.input", side_effect=answer), \
+                patch("builtins.print") as printed:
+            self.assertEqual(cli.main(), 1)
+        self.assertIn("Session locked", str(printed.call_args_list[-1]))
+        self.assertEqual(self.entries(NEXT), [])
+
+    def test_a_wrong_passphrase_and_a_damaged_file_do_not_modify(self):
+        store.set_pin(MASTER)
+        held = store.unlock(MASTER)
+        store.save_password(**ITEM, file_path=self.path, held=held)
         original = self.path.read_bytes()
-        for data, secret in [(original, NEXT), (original[:-6], MASTER), (b"", MASTER),
-                             (b"unknown", MASTER), (json.dumps(ITEM).encode(), MASTER)]:
+        self.assertIsNone(store.open_file(self.path, NEXT))
+        for data in (original[:-6], b"", b"unknown", json.dumps(ITEM).encode(), vault3([ITEM], MASTER),
+                     vaults.fresh([ITEM], MASTER)):
             self.path.write_bytes(data)
             with self.assertRaises(ValueError):
-                store.save_password(**ITEM, file_path=self.path, pin=secret)
+                store.save_password(**ITEM, file_path=self.path, held=held)
             with self.assertRaises(ValueError):
-                store.update_password(self.path, 0, **ITEM, pin=secret)
+                store.update_password(self.path, 0, **ITEM, held=held)
+            with self.assertRaises(ValueError):
+                store.read_passwords(self.path, held)
             self.assertEqual(data, self.path.read_bytes())
+        for data in (original[:-6], b"", b"unknown", vault3([ITEM], MASTER)):
+            self.path.write_bytes(data)
+            with self.assertRaises(ValueError):  # the passphrase is not what is wrong, so this is not a refusal
+                store.unlock(MASTER)
 
     def test_parallel_writes_preserve_records(self):
+        store.set_pin(MASTER)
+        held = store.unlock(MASTER)
+
         def save(i):
-            store.save_password(str(i), "test", "sample", self.path, MASTER)
+            store.save_password(str(i), "test", "sample", self.path, held)
         with ThreadPoolExecutor(3) as executor:
             list(executor.map(save, range(3)))
         self.assertCountEqual([e["site"] for e in self.entries()], ["0", "1", "2"])
+        self.assertEqual(self.opened().header.revision, 4)
+
+    def test_entries_keep_their_identity_when_edited(self):
+        store.set_pin(MASTER)
+        held = store.unlock(MASTER)
+        store.save_password(**ITEM, file_path=self.path, held=held)
+        store.save_password(**OTHER, file_path=self.path, held=held)
+        first, second = self.opened().entries
+        with patch.object(store.time, "time", return_value=first["updated"] + 90):
+            store.update_password(self.path, 0, "changed.invalid", "demo", None, held)
+        edited, untouched = self.opened().entries
+        self.assertEqual(edited, dict(first, site="changed.invalid", updated=first["updated"] + 90))
+        self.assertEqual(untouched, second)
+        self.assertEqual(self.entries(), [dict(ITEM, site="changed.invalid"), OTHER])
+        before = self.path.read_bytes()
+        for index, message in ((2, "Entry not found"), (-1, "Entry not found"), ("0", "Entry index required"),
+                               (True, "Entry index required"), (None, "Entry index required")):
+            with self.assertRaisesRegex(store.VaultError, message):
+                store.update_password(self.path, index, **ITEM, held=held)
+        for fields in (dict(ITEM, site=""), dict(ITEM, password=""), dict(ITEM, username=None)):
+            with self.assertRaisesRegex(store.VaultError, "Invalid entry"):
+                store.save_password(**fields, file_path=self.path, held=held)
+        with self.assertRaisesRegex(store.VaultError, "Invalid entry"):
+            store.update_password(self.path, 0, "", "demo", None, held)
+        self.assertEqual(before, self.path.read_bytes())
+
+    def test_open_file_gives_a_key_for_any_vault_the_passphrase_opens(self):
+        store.set_pin(MASTER)
+        other = self.home / "detached.vault"
+        other.write_bytes(vaults.fresh([ITEM], NEXT))
+        self.assertIsNone(store.open_file(other, MASTER))
+        held = store.open_file(other, NEXT)
+        store.update_password(other, 0, "changed.invalid", "demo", None, held)
+        self.assertEqual(self.entries(NEXT, other), [dict(ITEM, site="changed.invalid")])
+        with self.assertRaises(vaults.Locked):  # a key opens its own vault only
+            store.read_passwords(self.path, held)
+        with self.assertRaisesRegex(store.VaultError, "Vault file missing"):
+            store.open_file(self.home / "absent.vault", NEXT)
 
     def test_old_fernet_and_mixed_cli_migration(self):
         self.old_profile("1234")
         self.old_file("1234", header=False)
-        self.assertEqual(self.entries("1234"), [ITEM])
+        self.assertIsNone(store.unlock("1234"))
+        self.assertEqual(store.change_plan("1234")[0]["count"], 1)
         with self.path.open("ab") as f:
             f.write(json.dumps(ITEM).encode() + b"\n")
-        with self.assertRaises(ValueError):
-            self.entries("1234")
         store.change_pin("1234", MASTER)
         self.assertTrue(store.verify_pin(MASTER))
         self.assertFalse(store.verify_pin("1234"))
         self.assertEqual(self.entries(), [ITEM, ITEM])
-        self.assertNotIn(b"APP_PIN=", self.config.read_bytes())
         self.assertNotIn(b"example.invalid", self.path.read_bytes())
+        self.assert_current()
 
     def test_existing_hashed_profile_and_restore(self):
         self.old_file(MASTER)
-        store._write_env_file(dict(APP_PIN_HASH=store._build_verifier(MASTER, 200_000),
-                                   PASSWORD_FILE_PATH=str(self.path)))
+        store._write_env_file(dict(APP_PIN_HASH=verifier(MASTER, 200_000), PASSWORD_FILE_PATH=str(self.path)))
         self.assertTrue(store.requires_upgrade(MASTER))
         store.change_pin(MASTER, NEXT)
         self.assertFalse(store.requires_upgrade(NEXT))
+        self.assert_current()
         backup = self.path.read_bytes()
         self.path.unlink()
         with self.assertRaises(store.VaultError):
@@ -155,6 +365,7 @@ class Storage(Profile):
         store.change_pin("1234", MASTER)
         self.assertEqual(self.entries()[0]["password"], "sample, test!")
         self.assertNotIn(b"sample", self.path.read_bytes())
+        self.assert_current()
 
     def test_unreadable_entry_blocks_migration(self):
         self.old_profile("1234")
@@ -167,9 +378,58 @@ class Storage(Profile):
         self.assertTrue(store.verify_pin("1234"))
         self.assertEqual(self.path.read_bytes(), original)
 
-    def test_recover_before_and_after_vault_replacement(self):
-        store.set_pin(MASTER)
-        store.save_password(**ITEM, file_path=self.path, pin=MASTER)
+    def test_a_vault3_profile_upgrades_with_its_entries_in_order(self):
+        for records in ([ITEM, OTHER, ITEM], []):
+            self.vault3_profile(records)
+            self.assertTrue(store.has_pin())
+            self.assertTrue(store.verify_pin(MASTER))
+            self.assertTrue(store.requires_upgrade(MASTER))
+            self.assertIsNone(store.unlock(MASTER))
+            plan = store.change_plan(MASTER)
+            self.assertEqual([(row["path"], row["count"]) for row in plan], [(str(self.path), len(records))])
+            with self.assertRaisesRegex(store.VaultError, "Incorrect current passphrase"):
+                store.change_pin(NEXT, MASTER, expected=plan)
+            store.change_pin(MASTER, MASTER, expected=plan)  # the passphrase may stay: the format is what changes
+            self.assert_current()
+            self.assertFalse(store.requires_upgrade(MASTER))
+            self.assertEqual(self.entries(), records)
+            self.assertEqual(len({entry["id"] for entry in self.opened().entries}), len(records))
+            self.config.unlink()
+
+    def test_text_that_the_new_format_cannot_hold_blocks_the_upgrade(self):
+        self.vault3_profile([ITEM, dict(ITEM, password="\ud800")])
+        before = self.config.read_bytes(), self.path.read_bytes()
+        with self.assertRaisesRegex(store.VaultError, "Invalid entry") as refusal:
+            store.change_pin(MASTER, NEXT)
+        self.assertNotIn(ITEM["password"], str(refusal.exception))
+        self.assertEqual(before, (self.config.read_bytes(), self.path.read_bytes()))
+        self.assertTrue(store.verify_pin(MASTER))
+
+    def test_two_vault3_files_upgrade_together_each_with_its_own_key(self):
+        self.vault3_profile([ITEM], second=[OTHER, ITEM])
+        plan = store.change_plan(MASTER)
+        self.assertEqual([(row["path"], row["count"]) for row in plan], [(str(self.second), 2), (str(self.path), 1)])
+        store.change_pin(MASTER, NEXT, expected=plan)
+        self.assert_current(self.path, self.second)
+        self.assertEqual((self.entries(NEXT), self.entries(NEXT, self.second)), ([ITEM], [OTHER, ITEM]))
+        first, second = self.opened(NEXT), self.opened(NEXT, self.second)
+        self.assertNotEqual(first.master_key, second.master_key)
+        self.assertNotEqual(first.header.vault_id, second.header.vault_id)
+        self.assertEqual(Path(store.get_password_file_path()), self.second)
+        self.assertEqual(len(store.change_plan(NEXT)), 2)
+
+    def test_records_without_authentication_are_never_upgraded_among_other_vaults(self):
+        self.vault3_profile([ITEM], second=[OTHER])
+        self.path.write_bytes(json.dumps(ITEM).encode() + b"\n")
+        before = self.config.read_bytes(), self.path.read_bytes(), self.second.read_bytes()
+        for use in (lambda: store.change_plan(MASTER), lambda: store.change_pin(MASTER, NEXT)):
+            with self.assertRaisesRegex(store.VaultError, "Legacy"):
+                use()
+        self.assertEqual(before, (self.config.read_bytes(), self.path.read_bytes(), self.second.read_bytes()))
+        self.assertFalse(list(self.home.glob(".securepass-*")))
+
+    def test_an_upgrade_recovers_before_and_after_the_vault_replacement(self):
+        self.vault3_profile()
         for stop, expected in ((2, MASTER), (3, NEXT)):
             real_write = vault.atomic_write
             count = 0
@@ -183,41 +443,157 @@ class Storage(Profile):
 
             with patch.object(vault, "atomic_write", side_effect=fail), self.assertRaises(OSError):
                 store.change_pin(MASTER, NEXT)
+            self.assertIn(b"PENDING_FORMAT=4", self.config.read_bytes())
+            self.assertIn(b"APP_PIN_HASH=", self.config.read_bytes())
             self.assertTrue(store.verify_pin(expected))
-            self.assertEqual(self.entries(expected), [ITEM])
-            self.assertNotIn(b"PENDING_HASH", self.config.read_bytes())
+            self.assertEqual(store.change_plan(expected)[0]["count"], 1)
+            for stale in (b"PENDING_", b"_DIGEST="):
+                self.assertNotIn(stale, self.config.read_bytes())
+            self.assertEqual(store.requires_upgrade(expected), expected == MASTER)
+        self.assert_current()
+        self.assertEqual(self.entries(NEXT), [ITEM])
+
+    def test_an_interrupted_upgrade_refuses_a_file_it_does_not_know(self):
+        self.vault3_profile()
+        original = self.path.read_bytes()
+        write = vault.atomic_write
+
+        def fail(path, data):
+            if Path(path) == self.path:
+                raise OSError("interrupted")
+            write(path, data)
+
+        with patch.object(vault, "atomic_write", side_effect=fail), self.assertRaises(OSError):
+            store.change_pin(MASTER, NEXT)
+        self.path.write_bytes(b"unexpected")
+        config = self.config.read_bytes()
+        with self.assertRaisesRegex(store.VaultError, "Interrupted upgrade"):
+            store.verify_pin(MASTER)
+        self.assertEqual((self.path.read_bytes(), self.config.read_bytes()), (b"unexpected", config))
+        self.path.write_bytes(original)
+        self.assertTrue(store.verify_pin(MASTER))
+        self.assertNotIn(b"PENDING_", self.config.read_bytes())
+        self.assertTrue(store.requires_upgrade(MASTER))
+
+    def test_an_interrupted_upgrade_of_two_vaults_finishes_on_the_next_start(self):
+        self.vault3_profile([ITEM], second=[OTHER])
+        original = self.path.read_bytes()
+        write = vault.atomic_write
+
+        def fail(path, data):
+            if Path(path) == self.path:
+                raise OSError("simulated failure on the second replacement")
+            write(path, data)
+
+        with patch.object(vault, "atomic_write", side_effect=fail), self.assertRaises(OSError):
+            store.change_pin(MASTER, NEXT)
+        config = self.config.read_bytes()
+        for expected in (b"ROTATION=", b"PENDING_FORMAT=4", b"APP_PIN_HASH="):
+            self.assertIn(expected, config)
+        self.assertNotIn(b"VAULT_FORMAT", config)
+        stages = list(self.home.glob(".securepass-rotation-*"))
+        self.assertEqual(len(stages), 2)
+        for stage in stages:
+            self.assertTrue(stage.read_bytes().startswith(b"[VAULT4]"))
+        self.assertEqual((self.path.read_bytes(), self.opened(NEXT, self.second).entries[0]["site"]),
+                         (original, "second.invalid"))
+        # A file that is neither the old one nor the staged one stops the recovery, and is left alone.
+        self.path.write_bytes(b"unexpected")
+        with self.assertRaises(vault.VaultError):
+            store.verify_pin(NEXT)
+        self.assertEqual(self.path.read_bytes(), b"unexpected")
+        self.path.write_bytes(original)
+        self.assertTrue(store.verify_pin(NEXT))
+        self.assert_current(self.path, self.second)
+        self.assertEqual((self.entries(NEXT), self.entries(NEXT, self.second)), ([ITEM], [OTHER]))
+
+    def test_a_change_left_unfinished_by_1_2_2_is_finished_and_then_upgraded(self):
+        # One vault: 1.2.2 wrote the journal and replaced the vault, then stopped before the settings.
+        self.vault3_profile(secret=NEXT)
+        digest = hashlib.sha256(self.path.read_bytes()).hexdigest()
+        store._write_env_file(dict(APP_PIN_HASH=verifier(MASTER), PASSWORD_FILE_PATH=str(self.path),
+                                   VAULT_REQUIRED="1", PENDING_HASH=verifier(NEXT),
+                                   OLD_DIGEST="0" * 64, NEW_DIGEST=digest))
+        self.assertTrue(store.verify_pin(NEXT))
+        self.assertFalse(store.verify_pin(MASTER))
+        self.assertNotIn(b"PENDING_", self.config.read_bytes())
+        self.assertTrue(store.requires_upgrade(NEXT))
+        store.change_pin(NEXT, MASTER)
+        self.assert_current()
+        self.assertEqual(self.entries(), [ITEM])
+        # Two vaults: 1.2.2 published its manifest with VAULT3 stages and replaced neither file.
+        self.config.unlink()
+        self.vault3_profile([ITEM], second=[OTHER])
+        staged = [(str(self.second), vault3([OTHER], NEXT)), (str(self.path), vault3([ITEM], NEXT))]
+        records = []
+        for path, data in staged:
+            checksum = hashlib.sha256(data).hexdigest()
+            (self.home / (".securepass-rotation-" + checksum)).write_bytes(data)
+            records.append([path, hashlib.sha256(Path(path).read_bytes()).hexdigest(), checksum])
+        values = store._read_env_file()
+        store._write_env_file(dict(values, PENDING_HASH=verifier(NEXT), ROTATION=json.dumps(records)))
+        self.assertTrue(store.verify_pin(NEXT))
+        self.assertEqual([self.path.read_bytes(), self.second.read_bytes()], [staged[1][1], staged[0][1]])
+        self.assertFalse(list(self.home.glob(".securepass-rotation-*")))
+        store.change_pin(NEXT, MASTER)
+        self.assert_current(self.path, self.second)
+        self.assertEqual((self.entries(), self.entries(MASTER, self.second)), ([ITEM], [OTHER]))
 
     def two_vaults(self):
         store.set_pin(MASTER)
-        store.save_password(**ITEM, file_path=self.path, pin=MASTER)
-        second = self.home / "secondary.vault"
-        store.set_password_file_path(str(second), pin=MASTER)
-        store.save_password(**dict(ITEM, site="second.invalid"), file_path=second, pin=MASTER)
-        return second
+        store.save_password(**ITEM, file_path=self.path, held=store.unlock(MASTER))
+        store.set_password_file_path(str(self.second), pin=MASTER)
+        store.save_password(**OTHER, file_path=self.second, held=store.unlock(MASTER))
+        return self.second
 
-    def test_rotate_all_working_vaults_and_leave_backups_alone(self):
+    def test_change_all_working_vaults_and_leave_backups_alone(self):
         second = self.two_vaults()
         backup = self.home / "backup.vault"
         backup.write_bytes(self.path.read_bytes())
+        keys = {path: self.opened(MASTER, path).master_key for path in (second, self.path)}
         plan = store.change_plan(MASTER)
         self.assertEqual([(row["path"], row["count"]) for row in plan],
                          [(str(second), 1), (str(self.path), 1)])
+        config = self.config.read_bytes()
         store.change_pin(MASTER, NEXT, expected=plan)
-        self.assertEqual(vault.decode(backup.read_bytes(), MASTER), [ITEM])
+        self.assertEqual(config, self.config.read_bytes())  # nothing in the settings depends on the passphrase
+        self.assertEqual(self.entries(MASTER, backup), [ITEM])
         for path in (second, self.path):
-            store.set_password_file_path(str(path), pin=NEXT)
-            with self.assertRaises(vault.VaultError):
-                store.read_passwords(path, MASTER)
+            self.assertIsNone(store.open_file(path, MASTER))
+            after = self.opened(NEXT, path)
+            self.assertEqual((after.master_key, after.header.epoch, after.header.revision), (keys[path], 1, 3))
+        self.assertEqual((self.entries(NEXT), self.entries(NEXT, second)), ([ITEM], [OTHER]))
+        self.assert_current(self.path, second)
+        # With rotate every vault gets a new key, so a copy kept under the old one opens nothing written later.
+        store.change_pin(NEXT, MASTER, rotate=True)
+        for path in (second, self.path):
+            after = self.opened(MASTER, path)
+            self.assertNotEqual(after.master_key, keys[path])
+            self.assertEqual((after.header.epoch, after.header.revision), (2, 1))
+        self.assertEqual((self.entries(), self.entries(MASTER, second)), ([ITEM], [OTHER]))
+        self.assert_current(self.path, second)
+
+    def test_a_vault4_passphrase_change_is_one_replacement(self):
+        store.set_pin(MASTER)
+        store.save_password(**ITEM, file_path=self.path, held=store.unlock(MASTER))
+        config, original = self.config.read_bytes(), self.path.read_bytes()
+        with patch.object(vault, "atomic_write", side_effect=OSError("interrupted")) as write, \
+                self.assertRaises(OSError):
+            store.change_pin(MASTER, NEXT)
+        self.assertEqual([call.args[0] for call in write.call_args_list], [str(self.path)])
+        self.assertEqual((config, original), (self.config.read_bytes(), self.path.read_bytes()))
+        self.assertTrue(store.verify_pin(MASTER))
+        store.change_pin(MASTER, NEXT, rotate=True)
+        self.assertEqual(config, self.config.read_bytes())
         self.assertEqual(self.entries(NEXT), [ITEM])
-        self.assertEqual(vault.decode(second.read_bytes(), NEXT), [dict(ITEM, site="second.invalid")])
-        self.assertNotIn(b"ROTATION=", self.config.read_bytes())
 
     def test_missing_or_changed_secondary_aborts_before_first_write(self):
         second = self.two_vaults()
         plan = store.change_plan(MASTER)
         original = (second.read_bytes(), self.config.read_bytes())
         good = self.path.read_bytes()
-        for invalid in (None, b"broken", vault.encode([dict(ITEM, site="changed")], MASTER)):
+        for invalid in (None, b"broken", vaults.fresh([dict(ITEM, site="changed")], MASTER),
+                        vaults.fresh([ITEM], NEXT), vault3([ITEM], MASTER)):
             if invalid is None:
                 self.path.unlink()
                 with self.assertRaises(vault.VaultError):
@@ -250,8 +626,8 @@ class Storage(Profile):
         self.assertEqual(len(list(self.home.glob(".securepass-rotation-*"))), 2)
         self.assertTrue(store.verify_pin(NEXT))
         self.assertEqual(self.entries(NEXT), [ITEM])
-        self.assertEqual(vault.decode(second.read_bytes(), NEXT)[0]["site"], "second.invalid")
-        self.assertFalse(list(self.home.glob(".securepass-rotation-*")))
+        self.assertEqual(self.entries(NEXT, second)[0]["site"], "second.invalid")
+        self.assert_current(self.path, second)
 
     def test_interrupted_rotation_refuses_unexpected_contents(self):
         second = self.two_vaults()
@@ -264,11 +640,12 @@ class Storage(Profile):
             write(path, data)
 
         with patch.object(vault, "atomic_write", side_effect=fail), self.assertRaises(OSError):
-            store.change_pin(MASTER, NEXT)
+            store.change_pin(MASTER, NEXT, rotate=True)
         self.assertIn(b"ROTATION=", self.config.read_bytes())
+        self.assertNotIn(b"PENDING_", self.config.read_bytes())
         for path in self.home.glob(".securepass-rotation-*"):
-            self.assertTrue(path.read_bytes().startswith(vault.PREFIX))
-        self.assertEqual(vault.decode(second.read_bytes(), NEXT)[0]["site"], "second.invalid")
+            self.assertTrue(path.read_bytes().startswith(b"[VAULT4]"))
+        self.assertEqual(self.opened(NEXT, second).entries[0]["site"], "second.invalid")
         self.path.write_bytes(b"unexpected")
         with self.assertRaises(vault.VaultError):
             store.verify_pin(NEXT)
@@ -276,14 +653,25 @@ class Storage(Profile):
         self.path.write_bytes(original)
         self.assertTrue(store.verify_pin(NEXT))
         self.assertEqual(self.entries(NEXT), [ITEM])
-        self.assertFalse(list(self.home.glob(".securepass-rotation-*")))
+        self.assertEqual({self.opened(NEXT, path).header.epoch for path in (self.path, second)}, {2})
+        self.assert_current(self.path, second)
 
-    def test_failed_replace_cleans_temporary_file(self):
-        store.save_password(**ITEM, file_path=self.path, pin=MASTER)
-        with patch("os.replace", side_effect=OSError), self.assertRaises(OSError):
-            store.update_password(self.path, 0, "new", "name", "new password", MASTER)
-        self.assertEqual(self.entries(), [ITEM])
-        self.assertFalse(list(self.home.glob(".securepass-*")))
+    def test_a_manifest_needs_its_reason(self):
+        self.vault3_profile([ITEM], second=[OTHER])
+        values = store._read_env_file()
+        before = self.path.read_bytes(), self.second.read_bytes()
+        store._write_env_file(dict(values, ROTATION=json.dumps([[str(self.second), "0" * 64, "1" * 64],
+                                                                [str(self.path), "0" * 64, "1" * 64]])))
+        with self.assertRaisesRegex(store.VaultError, "Incomplete rotation"):
+            store.has_pin()
+        self.assertEqual(before, (self.path.read_bytes(), self.second.read_bytes()))
+
+    def test_an_earlier_build_cannot_misread_a_new_vault(self):
+        # 1.2.2 has no code for this format. Its reader, which is still here, must refuse the file whole.
+        data = vaults.fresh([ITEM], MASTER)
+        for migrate in (False, True):
+            with self.assertRaises(vault.VaultError):
+                vault.decode(data, MASTER, migrate=migrate)
 
     def test_a_written_file_is_read_back_before_it_replaces_the_old_one(self):
         vault.atomic_write(self.path, b"first")
@@ -302,6 +690,16 @@ class Storage(Profile):
         self.assertFalse(list(self.home.glob(".securepass-*")))
         vault.atomic_write(self.path, b"second")
         self.assertEqual(self.path.read_bytes(), b"second")
+
+    def test_failed_replace_cleans_temporary_file(self):
+        store.set_pin(MASTER)
+        held = store.unlock(MASTER)
+        store.save_password(**ITEM, file_path=self.path, held=held)
+        with patch("os.replace", side_effect=OSError), self.assertRaises(OSError):
+            store.update_password(self.path, 0, "new", "name", "new password", held)
+        self.assertEqual(self.entries(), [ITEM])
+        self.assertEqual(held.header, self.opened().header)
+        self.assertFalse(list(self.home.glob(".securepass-*")))
 
 
 class Web(Profile):
@@ -331,6 +729,7 @@ class Web(Profile):
         self.assertEqual(response.status_code, 200)
         self.assertIn("no-store", response.headers["Cache-Control"])
         self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])
+        self.assertFalse(web.app.debug)  # the debugger would show local variables, keys and passphrases included
         self.assertEqual(self.call("pin/verify", ["invalid"]).status_code, 400)
         self.assertEqual(self.call("pin/verify", {"pin": "a" * 65536}).status_code, 413)
         for path, data in [("check-update", None), ("download-update", {}), ("run-updater", {})]:
@@ -342,6 +741,19 @@ class Web(Profile):
         self.setup_vault()
         self.assertEqual(self.call("pin/set", {"pin": NEXT}, **{"X-Setup": web.setup_token}).status_code, 409)
         self.assertTrue(store.verify_pin(MASTER))
+
+    def test_setup_with_an_older_vault_only_offers_the_upgrade(self):
+        self.path.write_bytes(vault3([ITEM], MASTER))
+        response = self.call("pin/set", {"pin": MASTER}, **{"X-Setup": web.setup_token})
+        self.assertEqual((response.status_code, response.json), (403, dict(ok=False, upgrade=True)))
+        self.assertTrue(self.call("pin/verify", dict(pin=MASTER)).json["upgrade"])
+        change = dict(current=MASTER, pin=NEXT, upgrade=True)
+        plan = self.call("pin/plan", change).json["vaults"]
+        self.assertEqual(self.call("pin/change", dict(change, vaults=plan)).status_code, 200)
+        token = self.call("pin/verify", dict(pin=NEXT)).json["token"]
+        self.call("pin/confirm", dict(pin=NEXT), token)
+        self.assertEqual([json.loads(e) for e in self.call("passwords", token=token).json["entries"]], [ITEM])
+        self.assert_current()
 
     def test_unlocked_tab_does_not_unlock_another(self):
         first = self.setup_vault()
@@ -403,14 +815,15 @@ class Web(Profile):
         payload = dict(path=str(target), create_dirs=True)
         self.assertEqual(self.call("path", payload, token).status_code, 200)
         self.assertEqual(self.call("save", ITEM, token).status_code, 200)
-        self.assertEqual(vault.decode(target.read_bytes(), MASTER), [ITEM])
+        self.assertEqual(self.entries(MASTER, target), [ITEM])
+        self.assert_current(self.path, target)
 
     def test_do_not_overwrite_another_edit(self):
         token = self.setup_vault()
         self.call("save", ITEM, token)
         self.call("pin/confirm", dict(pin=MASTER, edit=True), token)
         self.call("passwords", token=token)
-        store.update_password(self.path, 0, "new", "demo", "different", MASTER)
+        store.update_password(self.path, 0, "new", "demo", "different", store.unlock(MASTER))
         edit = dict(ITEM, index=0)
         self.assertEqual(self.call("passwords/update", edit, token).status_code, 409)
         self.assertEqual(self.entries()[0]["password"], "different")
@@ -461,8 +874,21 @@ class Web(Profile):
         self.assertEqual(self.call("path", dict(args, previous="wrong", current=MASTER), token).status_code, 400)
         self.assertEqual(other.read_bytes(), original)
         self.assertEqual(self.call("path", dict(args, current=MASTER), token).status_code, 200)
-        self.assertEqual(vault.decode(other.read_bytes(), MASTER), [ITEM])
+        self.assertEqual(self.entries(MASTER, other), [ITEM])
         self.assertEqual(len(store.change_plan(MASTER)), 2)
+        # A vault of the current format that was left on another phrase is reconnected the same way.
+        third = self.home / "third.vault"
+        third.write_bytes(vaults.fresh([OTHER], NEXT))
+        before = self.opened(NEXT, third)
+        self.call("pin/confirm", {"pin": MASTER}, token)
+        self.assertEqual(self.call("path", dict(path=str(third), current=MASTER), token).status_code, 400)
+        args = dict(path=str(third), previous=NEXT, current=MASTER)
+        self.assertEqual(self.call("path", args, token).status_code, 200)
+        after = self.opened(MASTER, third)
+        self.assertEqual((after.entries, after.master_key, after.header.vault_id),
+                         (before.entries, before.master_key, before.header.vault_id))
+        self.assertEqual(len(store.change_plan(MASTER)), 3)
+        self.assert_current(self.path, other, third)
 
     def test_site_edit_preserves_exact_password_and_requires_a_choice(self):
         token = self.setup_vault()

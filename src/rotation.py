@@ -1,6 +1,7 @@
 """Recoverable multi-file passphrase changes, under the profile lock.
 
-Only encrypted VAULT3 bytes are staged. The durable manifest is published
+Only encrypted vault bytes are staged: VAULT4, or VAULT3 when 1.2.2 left a
+change unfinished. The durable manifest is published
 after verifying every input and output and before changing the first vault.
 """
 import hashlib
@@ -9,6 +10,7 @@ import re
 
 from . import vault
 from .vault import VaultError
+from .vault4 import PREFIX
 
 
 def digest(data):
@@ -62,7 +64,7 @@ def apply(directory, records):
         if actual != old:
             raise VaultError("Vault changed during rotation. Restore the matching backup.")
         data = vault.contents(stage)
-        if digest(data) != new or not data.startswith(vault.PREFIX):
+        if digest(data) != new or not data.startswith((PREFIX, vault.PREFIX)):
             raise VaultError("Invalid staged vault. Restore the matching backup.")
         remaining.append((path, old, new, stage))
     for path, old, new, stage in remaining:

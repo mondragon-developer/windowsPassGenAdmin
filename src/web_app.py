@@ -13,7 +13,7 @@ if __package__ in (None, ""):
 from flask import Flask, abort, g, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
-from src import password_utils as store, vault
+from src import password_utils as store, vault, vaults
 from src.sessions import SessionStore
 
 WEB_FOLDER = Path(__file__).resolve().parents[1] / "web"
@@ -70,6 +70,12 @@ def http_error(exc):
 @app.errorhandler(store.VaultError)
 def vault_error(exc):
     return error(str(exc))
+
+
+@app.errorhandler(vaults.Locked)
+def locked(exc):
+    sessions.revoke(g.token)
+    return error("Session locked. Unlock again.", 401)
 
 
 @app.errorhandler(OSError)
@@ -132,6 +138,8 @@ def setup():
             return error("Use the window opened by SecurePass to set up your vault.", 403)
         pin = g.body.get("pin")
         store.set_pin(pin)
+        if store.requires_upgrade(pin):  # an older vault was found without its settings
+            return jsonify(ok=False, upgrade=True), 403
         return unlock(pin)
 
 
@@ -236,10 +244,19 @@ def entry_fields(*, editing=False):
     return fields[0].strip(), fields[1].strip(), None if keep else fields[2]
 
 
+def held(path):
+    """The key of a vault file. Until sessions keep keys themselves, the passphrase opens the file again."""
+    key = store.open_file(path, g.session.secret)
+    if key is None:
+        raise vaults.Locked("Session locked. Unlock again.")
+    return key
+
+
 @app.post("/api/save")
 @protected()
 def save():
-    store.save_password(*entry_fields(), store.get_password_file_path(), g.session.secret)
+    path = store.get_password_file_path()
+    store.save_password(*entry_fields(), path, held(path))
     return jsonify(ok=True)
 
 
@@ -248,7 +265,7 @@ def revision(path):
 
 
 def listing(path):
-    entries = store.read_passwords(path, g.session.secret)
+    entries = store.read_passwords(path, held(path))
     g.session.viewed = revision(path)
     return jsonify(ok=True, entries=entries, count=len(entries), path=path)
 
@@ -275,7 +292,7 @@ def update():
     path = selected_file() if "path" in g.body else store.get_password_file_path()
     if g.session.viewed != revision(path):
         return error("Vault changed. Reload the list and review the entry again.", 409)
-    store.update_password(path, g.body.get("index"), *entry_fields(editing=True), g.session.secret)
+    store.update_password(path, g.body.get("index"), *entry_fields(editing=True), held(path))
     g.session.viewed = None
     return jsonify(ok=True)
 

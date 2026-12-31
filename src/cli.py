@@ -19,33 +19,48 @@ def new_passphrase():
     return pin
 
 
+def upgrade(secret):
+    print("Upgrade required. Back up your vault and settings securely first.")
+    plan = store.change_plan(secret)
+    for item in plan:
+        print("Source", item["path"], "Records", item["count"])
+    if input("Re-encrypt the listed vaults including old records? (y/N) ").lower() != "y":
+        return None
+    new = new_passphrase()
+    store.change_pin(secret, new, expected=plan)
+    return store.unlock(new)
+
+
 def unlock():
+    """The key of the active vault. The passphrase is not kept."""
     if not store.has_pin():
         secret = new_passphrase()
         store.set_pin(secret)
-        return secret
+        return upgrade(secret) if store.requires_upgrade(secret) else store.unlock(secret)
     for attempt in range(3):
         secret = getpass("Master passphrase or previous PIN: ")
-        if store.verify_pin(secret):
-            if store.requires_upgrade(secret):
-                print("Upgrade required. Back up your vault and settings securely first.")
-                plan = store.change_plan(secret)
-                for item in plan:
-                    print("Source", item["path"], "Records", item["count"])
-                if input("Re-encrypt the active vault including old records? (y/N) ").lower() != "y":
-                    return None
-                new = new_passphrase()
-                store.change_pin(secret, new, expected=plan)
-                return new
-            return secret
+        if store.requires_upgrade(secret):
+            if store.verify_pin(secret):
+                return upgrade(secret)
+        else:
+            held = store.unlock(secret)
+            if held is not None:
+                return held
         print("Incorrect passphrase.")
     return None
 
 
+def change_path(path):
+    secret = getpass("Master passphrase: ")
+    with store.transaction():
+        print("Save path:", store.set_password_file_path(path, pin=secret))
+        return store.unlock(secret)
+
+
 def run():
     print("SECUREPASS - Offline Password Manager")
-    secret = unlock()
-    if not secret:
+    held = unlock()
+    if held is None:
         return
 
     def prompt(question):
@@ -71,15 +86,13 @@ def run():
             print("Generated:", password)
             if prompt("Save encrypted? (y/N) ").lower() == "y":
                 with store.transaction():
-                    if not store.verify_pin(secret) or store.requires_upgrade(secret):
-                        raise store.VaultError("Profile changed. Unlock again.")
-                    store.save_password(site, username, password, store.get_password_file_path(), secret)
+                    store.save_password(site, username, password, store.get_password_file_path(), held)
                 print("Password saved.")
         elif choice == "2":
             print(store.get_password_file_path())
         elif choice == "3":
             path = prompt("New absolute vault path inside your home: ")
-            print("Save path:", store.set_password_file_path(path, pin=secret))
+            held = change_path(path)
 
 
 def main():

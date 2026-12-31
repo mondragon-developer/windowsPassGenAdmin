@@ -9,10 +9,11 @@ from pathlib import Path
 import secrets
 import string
 import sys
+import time
 
 from filelock import FileLock, Timeout
 
-from . import rotation, vault
+from . import rotation, vault, vault4, vaults
 from .vault import VaultError
 
 HOME = Path.home().resolve()
@@ -25,6 +26,9 @@ if not getattr(sys, "frozen", False) and _source_config.exists():
 DEFAULT_PASSWORD_FILE = str(DATA_DIR / "passwords.vault")
 PIN_VERIFIER_KEY = "APP_PIN_HASH"
 LEGACY_PIN_KEY = "APP_PIN"
+FORMAT_KEY = "VAULT_FORMAT"
+PENDING_FORMAT_KEY = "PENDING_FORMAT"
+FORMAT = "4"
 MIN_LENGTH = 15
 MAX_LENGTH = 256
 _lock = FileLock(str(ENV_FILE_PATH) + ".lock", timeout=5)
@@ -60,29 +64,53 @@ def _read_env_file():
         if not separator or key.strip() in values:
             raise VaultError("Invalid configuration. Check your backup.")
         values[key.strip()] = value.strip()
-    # A passphrase change commits at the atomic vault replacement. After a
-    # crash, match the exact old/new bytes before finalizing either verifier.
+    if any(values.get(name, FORMAT) != FORMAT for name in (FORMAT_KEY, PENDING_FORMAT_KEY)):
+        raise VaultError("This profile was written by a newer SecurePass. Update the app.")
+    # A change of one vault commits at its atomic replacement, a change of several
+    # when the manifest is published. After a crash, match the exact old/new bytes
+    # before the settings follow.
+    pending = PENDING_FORMAT_KEY in values or "PENDING_HASH" in values
     if "ROTATION" in values:
-        if "PENDING_HASH" not in values:
+        if not pending and not _is_current(values):
             raise VaultError("Incomplete rotation. Restore the matching backup.")
         records = rotation.manifest(values["ROTATION"], _managed(values))
         _finish_rotation(values, records)
-    elif "PENDING_HASH" in values:
+    elif pending:
         if not {"PASSWORD_FILE_PATH", "NEW_DIGEST", "OLD_DIGEST"} <= values.keys():
             raise VaultError("Incomplete upgrade information. Restore the matching backup.")
         data = vault.contents(values["PASSWORD_FILE_PATH"])
         digest = hashlib.sha256(data or b"").hexdigest()
         if digest == values["NEW_DIGEST"]:
-            values[PIN_VERIFIER_KEY] = values["PENDING_HASH"]
-            values["VAULT_REQUIRED"] = "1"
+            _make_official(values)
         elif digest != values["OLD_DIGEST"]:
             raise VaultError("Interrupted upgrade. Restore the matching backup.")
-        elif data is None:
-            values.pop("PASSWORD_FILE_PATH", None)
-        for name in ("PENDING_HASH", "NEW_DIGEST", "OLD_DIGEST"):
-            del values[name]
+        else:
+            if data is None:
+                values.pop("PASSWORD_FILE_PATH", None)
+            _drop_journal(values)
         _write_env_file(values)
     return values
+
+
+def _is_current(values):
+    return FORMAT_KEY in values
+
+
+def _drop_journal(values):
+    for name in (PENDING_FORMAT_KEY, "PENDING_HASH", "OLD_DIGEST", "NEW_DIGEST", "ROTATION"):
+        values.pop(name, None)
+
+
+def _make_official(values):
+    """Settle the settings once every vault holds its new contents."""
+    if "PENDING_HASH" in values:  # left by 1.2.2: the profile stays an older one
+        values[PIN_VERIFIER_KEY] = values["PENDING_HASH"]
+    if PENDING_FORMAT_KEY in values:
+        values[FORMAT_KEY] = FORMAT
+        for name in (PIN_VERIFIER_KEY, LEGACY_PIN_KEY):
+            values.pop(name, None)
+    values["VAULT_REQUIRED"] = "1"
+    _drop_journal(values)
 
 
 def _active(values):
@@ -125,8 +153,7 @@ def _managed(values):
 def _finish_rotation(values, records):
     directory = ENV_FILE_PATH.parent
     rotation.apply(directory, records)
-    values[PIN_VERIFIER_KEY] = values.pop("PENDING_HASH")
-    del values["ROTATION"]
+    _make_official(values)
     _write_env_file(values)
     rotation.cleanup(directory, records)
 
@@ -164,7 +191,7 @@ def set_password_file_path(path, persist=True, create_dirs=False, *, pin=None, p
             raise VaultError(result["error"])
         target = result["path"]
         if persist:
-            if not verify_pin(pin) or requires_upgrade(pin):
+            if requires_upgrade(pin) or not verify_pin(pin):
                 raise VaultError("Unlock with your current passphrase first.")
             if result["dirs_to_create"] and not create_dirs:
                 raise VaultError("Confirm folder creation first.")
@@ -179,20 +206,18 @@ def set_password_file_path(path, persist=True, create_dirs=False, *, pin=None, p
             data = vault.contents(target)
             if previous is not None:
                 if (not isinstance(previous, str) or not previous or len(previous) > 4096
-                        or data is None or not data.startswith(vault.PREFIX)
-                        or Path(target) in map(Path, managed)):
-                    raise VaultError("Select an existing, separate VAULT3 file and enter its old phrase.")
-                entries = vault.decode(data, previous)
-                encoded = _verified_encoding(entries, pin)
+                        or data is None or Path(target) in map(Path, managed)):
+                    raise VaultError("Select an existing, separate vault file and enter its previous phrase.")
+                _, encoded = vaults.successor(data, previous, pin)
                 if vault.contents(target) != data:
                     raise VaultError("Vault changed. Try again.")
                 vault.atomic_write(target, encoded)
             elif data is not None:
-                vault.decode(data, pin)
+                vaults.unlock(target, pin)
             elif len(others) < len(managed):
                 raise VaultError("Managed vault missing. Restore the original file.")
             else:
-                vault.atomic_write(target, vault.encode([], pin))
+                vault.atomic_write(target, vaults.fresh([], pin))
             values["OTHER_VAULTS"] = json.dumps(others)
             values["PASSWORD_FILE_PATH"] = target
             values["VAULT_REQUIRED"] = "1"
@@ -235,14 +260,39 @@ def _build_verifier(pin, iterations=vault.ITERATIONS):
 def has_pin():
     with transaction():
         values = _read_env_file()
-        return PIN_VERIFIER_KEY in values or LEGACY_PIN_KEY in values
+        return any(name in values for name in (FORMAT_KEY, PIN_VERIFIER_KEY, LEGACY_PIN_KEY))
+
+
+def _usable(pin):
+    return isinstance(pin, str) and 0 < len(pin) <= 4096
+
+
+def open_file(path, pin):
+    """The key of any vault file, or None when the passphrase is refused."""
+    if not _usable(pin):
+        return None
+    with transaction():
+        try:
+            held, _ = vaults.unlock(path, pin)
+        except vault4.PassphraseRefused:
+            return None
+        return held
+
+
+def unlock(pin):
+    """The key of the active vault. An older profile never unlocks, it can only be upgraded."""
+    with transaction():
+        values = _read_env_file()
+        return open_file(_active(values), pin) if _is_current(values) else None
 
 
 def verify_pin(entered_pin):
-    if not isinstance(entered_pin, str) or not entered_pin or len(entered_pin) > 4096:
+    if not _usable(entered_pin):
         return False
     with transaction():
         values = _read_env_file()
+        if _is_current(values):
+            return unlock(entered_pin) is not None
         if PIN_VERIFIER_KEY not in values:
             return hmac.compare_digest(entered_pin.encode(), values.get(LEGACY_PIN_KEY, "").encode())
         try:
@@ -257,16 +307,14 @@ def verify_pin(entered_pin):
 
 def requires_upgrade(pin):
     with transaction():
-        values = _read_env_file()
-        return (not strong_passphrase(pin) or LEGACY_PIN_KEY in values or
-                not values.get(PIN_VERIFIER_KEY, "").startswith(f"pbkdf2_sha256${vault.ITERATIONS}$"))
+        return not _is_current(_read_env_file()) or not strong_passphrase(pin)
 
 
 def profile_id():
-    """Invalidate stale sessions after a path or verifier change in any process."""
+    """Invalidate stale sessions after a path, format or verifier change in any process."""
     with transaction():
         values = _read_env_file()
-        return (values.get(PIN_VERIFIER_KEY), _active(values))
+        return (values.get(FORMAT_KEY, values.get(PIN_VERIFIER_KEY)), _active(values))
 
 
 def set_pin(pin, persist=True):
@@ -278,71 +326,81 @@ def set_pin(pin, persist=True):
             values = _read_env_file()
             path = _active(values)
             data = vault.contents(path)
-            if data is not None:
-                vault.decode(data, pin)
+            if data is None or data.startswith(vault4.PREFIX):
+                if data is None:
+                    vault.atomic_write(path, vaults.fresh([], pin))
+                else:
+                    vaults.unlock(path, pin)
+                values[FORMAT_KEY] = FORMAT
             else:
-                vault.atomic_write(path, vault.encode([], pin))
-            values[PIN_VERIFIER_KEY] = _build_verifier(pin)
+                # An older vault makes an older profile, so the next unlock offers the upgrade.
+                vault.decode(data, pin)
+                values[PIN_VERIFIER_KEY] = _build_verifier(pin)
             values["PASSWORD_FILE_PATH"] = path
             values["VAULT_REQUIRED"] = "1"
             _write_env_file(values)
     return True
 
 
-def _verified_encoding(entries, pin):
-    encoded = vault.encode(entries, pin)
-    if vault.decode(encoded, pin) != entries:
-        raise VaultError("Could not verify conversion.")
-    return encoded
-
-
-def _read_for_change(values, current):
-    upgrade = requires_upgrade(current)
+def _review(values, current, action):
+    """Run `action` on every registered vault. Returns (path, revision, result) rows and writes nothing."""
+    is_current = _is_current(values)
+    if not is_current and not verify_pin(current):
+        raise VaultError("Incorrect current passphrase.")
     paths = _managed(values)
-    if upgrade and len(paths) != 1:
-        raise VaultError("Upgrade legacy files individually before registering other vaults.")
-    seen = []
+    # Records without authentication are only read when upgrading a profile with a single file.
+    legacy = not is_current and len(paths) == 1
+    reviewed = []
     for path in paths:
         data = vault.contents(path)
         if data is None:
             raise VaultError("Original vault missing. Restore it before changing the passphrase.")
-        if any(Path(path).samefile(p) for p in seen):
+        if any(Path(path).samefile(seen) for seen, _, _ in reviewed):
             raise VaultError("Two vault paths refer to the same file.")
-        seen.append(path)
-        entries = vault.decode(data, current, migrate=upgrade)
-        if upgrade and not entries:
-            raise VaultError("No records to migrate. Check the original file.")
-        yield dict(path=path, count=len(entries), revision=rotation.digest(data)), entries
+        if is_current and not data.startswith(vault4.PREFIX):
+            raise VaultError("Older vault format. Upgrade or re-encrypt this file first.")
+        try:
+            result = action(data, legacy)
+        except vault4.PassphraseRefused:
+            raise VaultError("Incorrect current passphrase.") from None
+        reviewed.append((path, rotation.digest(data), result))
+    return reviewed
 
 
 def change_plan(current):
     with transaction():
-        if not verify_pin(current):
-            raise VaultError("Incorrect current passphrase.")
-        return [row for row, _ in _read_for_change(_read_env_file(), current)]
+        reviewed = _review(_read_env_file(), current,
+                           lambda data, legacy: vaults.count(data, current, legacy=legacy))
+        return [dict(path=path, count=count, revision=revision) for path, revision, count in reviewed]
 
 
-def change_pin(current, new, *, expected=None):
-    """Verify the full set before replacing any vault. Never create a migration source."""
+def change_pin(current, new, *, expected=None, rotate=False):
+    """Verify the full set before replacing any vault. Never create a migration source.
+
+    With `rotate` every vault also gets a new key.
+    """
     _require_strong(new)
     with transaction():
-        if not verify_pin(current):
-            raise VaultError("Incorrect current passphrase.")
         values = _read_env_file()
-        paths = _managed(values)
-
-        def outputs():
-            for index, (row, entries) in enumerate(_read_for_change(values, current)):
-                if expected is not None and (not isinstance(expected, list)
-                        or len(expected) != len(paths) or expected[index] != row):
-                    raise VaultError("Vault list or contents changed. Review the files again.")
-                yield row["path"], row["revision"], _verified_encoding(entries, new)
-
-        new_hash = _build_verifier(new)
-        if len(paths) > 1:
+        reviewed = _review(values, current, lambda data, legacy: vaults.successor(
+            data, current, new, rotate=rotate, legacy=legacy))
+        rows = [dict(path=path, count=count, revision=revision) for path, revision, (count, _) in reviewed]
+        if expected is not None and expected != rows:
+            raise VaultError("Vault list or contents changed. Review the files again.")
+        outputs = [(path, revision, encoded) for path, revision, (_, encoded) in reviewed]
+        path, old_digest, encoded = outputs[0]
+        upgrade = not _is_current(values)
+        if upgrade:
+            values["PASSWORD_FILE_PATH"] = path
+            values[PENDING_FORMAT_KEY] = FORMAT
+            if LEGACY_PIN_KEY in values:
+                # If replacement fails the previous profile must still request migration.
+                values[PIN_VERIFIER_KEY] = _build_verifier(current, vault.OLD_ITERATIONS)
+                del values[LEGACY_PIN_KEY]
+        if len(outputs) > 1:
             original_config = ENV_FILE_PATH.read_bytes()
-            records = rotation.prepare(ENV_FILE_PATH.parent, outputs())
-            values.update(PENDING_HASH=new_hash, ROTATION=json.dumps(records))
+            records = rotation.prepare(ENV_FILE_PATH.parent, outputs)
+            values["ROTATION"] = json.dumps(records)
             try:
                 _write_env_file(values)
             except (OSError, VaultError):
@@ -353,64 +411,56 @@ def change_pin(current, new, *, expected=None):
                 raise
             _finish_rotation(values, records)
             return
-        (path, old_digest, encoded), = outputs()
         if rotation.digest(vault.contents(path)) != old_digest:
             raise VaultError("Vault changed. Review it again.")
-        values["PASSWORD_FILE_PATH"] = path
-        if LEGACY_PIN_KEY in values:
-            # If replacement fails the previous profile must still request migration.
-            values[PIN_VERIFIER_KEY] = _build_verifier(current, vault.OLD_ITERATIONS)
-            del values[LEGACY_PIN_KEY]
-        pending = dict(values, PENDING_HASH=new_hash, OLD_DIGEST=old_digest,
-                       NEW_DIGEST=hashlib.sha256(encoded).hexdigest())
-        _write_env_file(pending)
+        if upgrade:
+            values.update(OLD_DIGEST=old_digest, NEW_DIGEST=rotation.digest(encoded))
+            _write_env_file(values)
         vault.atomic_write(path, encoded)
-        values["VAULT_REQUIRED"] = "1"
-        values[PIN_VERIFIER_KEY] = new_hash
-        _write_env_file(values)
+        if upgrade:
+            _make_official(values)
+            _write_env_file(values)
 
 
-def _entries(path, pin):
-    if not pin:
-        raise VaultError("Passphrase required.")
-    data = vault.contents(path)
-    return [] if data is None else vault.decode(data, pin)
+def _require_key(held):
+    if not isinstance(held, vaults.Held):
+        raise VaultError("Unlock the vault first.")
 
 
-def read_passwords(file_path, pin=None):
+def read_passwords(file_path, held):
+    _require_key(held)
     with transaction():
-        return [json.dumps(e, ensure_ascii=False) for e in _entries(file_path, pin)]
+        return [json.dumps({name: entry[name] for name in vault4.entries.TEXT_FIELDS}, ensure_ascii=False)
+                for entry in vaults.read(file_path, held)]
 
 
-def _write_entry(site, username, password, path, pin, index=None):
-    _require_strong(pin)
+def save_password(site, username, password, file_path, held=None):
+    _require_key(held)
     with transaction():
-        entries = _entries(path, pin)
-        if type(index) is int and 0 <= index < len(entries) and password is None:
-            password = entries[index]["password"]
-        entry = vault.check_entry(dict(site=site, username=username, password=password))
-        if index is None:
-            entries.append(entry)
-        elif type(index) is int and 0 <= index < len(entries):
-            entries[index] = entry
-        else:
-            raise VaultError("Entry not found.")
-        vault.atomic_write(path, vault.encode(entries, pin))
+        vaults.update(file_path, held, lambda entries: [*entries, vault4.new_entry(site, username, password)])
     return True
 
 
-def save_password(site, username, password, file_path, pin=None):
-    return _write_entry(site, username, password, file_path, pin)
-
-
-def update_password(file_path, index, site, username, password, pin):
+def update_password(file_path, index, site, username, password, held):
     if type(index) is not int:
         raise VaultError("Entry index required.")
-    return _write_entry(site, username, password, file_path, pin, index)
+    _require_key(held)
+
+    def edit(entries):
+        if not 0 <= index < len(entries):
+            raise VaultError("Entry not found.")
+        old = entries[index]
+        entry = dict(old, site=site, username=username, updated=int(time.time()),
+                     password=old["password"] if password is None else password)
+        return [*entries[:index], entry, *entries[index + 1:]]
+
+    with transaction():
+        vaults.update(file_path, held, edit)
+    return True
 
 
-def create_and_save_password(site, username, length=20, file_path=None, pin=None):
+def create_and_save_password(site, username, length=20, file_path=None, held=None):
     with transaction():
         password = generate_password(length)
-        save_password(site, username, password, file_path or get_password_file_path(), pin)
+        save_password(site, username, password, file_path or get_password_file_path(), held)
         return password

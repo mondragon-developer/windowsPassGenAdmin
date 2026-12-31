@@ -1,4 +1,4 @@
-"""SecurePass 1.2.0 migration and restart tests in disposable OS profiles."""
+"""SecurePass 1.2.0 and 1.2.2 migration and restart tests in disposable OS profiles."""
 import base64
 import hashlib
 import json
@@ -75,13 +75,46 @@ def legacy_profile(home, *, custom=False):
     return path
 
 
+def vault3_profile(home, *, second=False):
+    """Write a 1.2.2 profile independently of the current storage code: a verifier and VAULT3 files."""
+    config = settings(home)
+    path = home / "Mis datos" / "bóveda 3.vault"
+    other = home / "Mis datos" / "segunda.vault"
+    config.parent.mkdir(parents=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    def kdf(salt):
+        return hashlib.pbkdf2_hmac("sha256", NEW.encode(), salt, 600_000)
+
+    def write(target, records):
+        salt = os.urandom(16)
+        key = Fernet.generate_key()
+        wrapped = Fernet(base64.urlsafe_b64encode(kdf(salt))).encrypt(key)
+        payload = Fernet(key).encrypt(json.dumps(records).encode())
+        target.write_bytes(b"[VAULT3]" + b"$".join((base64.b64encode(salt), wrapped, payload)))
+
+    salt = os.urandom(16)
+    verifier = "$".join(("pbkdf2_sha256", "600000", base64.b64encode(salt).decode(),
+                         base64.b64encode(kdf(salt)).decode()))
+    lines = [f"APP_PIN_HASH={verifier}", f"PASSWORD_FILE_PATH={path}", "VAULT_REQUIRED=1"]
+    write(path, RECORDS)
+    if second:
+        write(other, RECORDS[:1])
+        lines.append("OTHER_VAULTS=" + json.dumps([str(other)]))
+    config.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
 def check_profile(home, path):
     data = path.read_bytes()
-    if not data.startswith(b"[VAULT3]"):
+    config = settings(home).read_bytes()
+    if not data.startswith(b"[VAULT4]") or b"VAULT_FORMAT=4" not in config:
         raise AssertionError("Missing vault format marker")
-    for raw in (settings(home).read_bytes(), data):
-        if any(value.encode() in raw for value in (NEW, "example.invalid", "APP_PIN=", "PENDING_HASH=")):
-            raise AssertionError("Unexpected cleartext or unfinished migration")
+    if any(value in config for value in (b"APP_PIN", b"PENDING_", b"ROTATION=", b"_DIGEST=")):
+        raise AssertionError("Unfinished migration or a verifier left behind")
+    for raw in (config, data):
+        if any(value.encode() in raw for value in (NEW, FINAL, "example.invalid")):
+            raise AssertionError("Unexpected cleartext")
 
 
 def restore_to(source_home, source_path, dest_home):
@@ -107,6 +140,43 @@ def child(action, path):
     from src import password_utils as store, vault
     check = unittest.TestCase()
     check.assertEqual(store.ENV_FILE_PATH, settings(home))
+
+    def read(file, secret):
+        return [json.loads(line) for line in store.read_passwords(file, store.open_file(file, secret))]
+
+    def exit_after(target):
+        write = vault.atomic_write
+
+        def stop(written, data):
+            write(written, data)
+            if Path(written) == target:
+                os._exit(INTERRUPTED)
+
+        return patch.object(vault, "atomic_write", side_effect=stop)
+
+    if action in ("upgrade3", "exit3", "finished3"):
+        other = path.parent / "segunda.vault"
+        files = [(path, RECORDS)] + ([(other, RECORDS[:1])] if other.exists() else [])
+        if action != "finished3":
+            check.assertTrue(store.verify_pin(NEW))
+            check.assertTrue(store.requires_upgrade(NEW))
+            check.assertIsNone(store.unlock(NEW))
+            check.assertEqual([(row["path"], row["count"]) for row in store.change_plan(NEW)],
+                              [(str(file), len(records)) for file, records in files])
+            if action == "exit3":
+                with exit_after(path):
+                    store.change_pin(NEW, FINAL)
+                raise AssertionError("Did not reach the planned interruption")
+            store.change_pin(NEW, FINAL)
+        check.assertTrue(store.verify_pin(FINAL))
+        check.assertFalse(store.verify_pin(NEW))
+        check.assertFalse(store.requires_upgrade(FINAL))
+        for file, records in files:
+            check.assertEqual(read(file, FINAL), records)
+            check.assertIsNone(store.open_file(file, NEW))
+            check_profile(home, file)
+        check.assertFalse(list(settings(home).parent.glob(".securepass-rotation-*")))
+        return
     if action == "wrong_folder":
         other = home / "another-directory"
         other.mkdir()
@@ -127,25 +197,17 @@ def child(action, path):
         store.change_pin(OLD, NEW)
         other = home / "other.vault"
         store.set_password_file_path(str(other), pin=NEW)
-        store.save_password(**RECORDS[0], file_path=other, pin=NEW)
-        write = vault.atomic_write
-
-        def stop_between(target, data):
-            write(target, data)
-            if Path(target) == other:
-                os._exit(INTERRUPTED)
-
-        with patch.object(vault, "atomic_write", side_effect=stop_between):
-            store.change_pin(NEW, FINAL)
+        store.save_password(**RECORDS[0], file_path=other, held=store.unlock(NEW))
+        with exit_after(other):
+            store.change_pin(NEW, FINAL, rotate=True)
         raise AssertionError("Missing first replacement")
     if action == "recover_rotation":
         check.assertTrue(store.verify_pin(FINAL))
         check.assertFalse(store.verify_pin(NEW))
         for file, expected in [(path, RECORDS), (home / "other.vault", RECORDS[:1])]:
-            check.assertEqual(vault.decode(file.read_bytes(), FINAL), expected)
-            with check.assertRaises(vault.VaultError):
-                vault.decode(file.read_bytes(), NEW)
-        check.assertNotIn(b"ROTATION=", settings(home).read_bytes())
+            check.assertEqual(read(file, FINAL), expected)
+            check.assertIsNone(store.open_file(file, NEW))
+            check_profile(home, file)
         return
     if action in ("before", "after"):
         write = vault.atomic_write
@@ -175,9 +237,8 @@ def child(action, path):
     check.assertFalse(store.verify_pin(OLD))
     check.assertFalse(store.requires_upgrade(NEW))
     check.assertEqual(Path(store.get_password_file_path()), path)
-    check.assertEqual([json.loads(line) for line in store.read_passwords(path, NEW)], RECORDS)
-    with check.assertRaises(vault.VaultError):
-        store.read_passwords(path, OLD)
+    check.assertEqual(read(path, NEW), RECORDS)
+    check.assertIsNone(store.unlock(OLD))
     check_profile(home, path)
 
 
@@ -190,9 +251,7 @@ class Migration(unittest.TestCase):
     def run_child(self, action, path, home=None, expected=0):
         home = home or self.home
         if not (home / "src").exists():
-            (home / "src").mkdir()
-            for module in (ROOT / "src").glob("*.py"):
-                shutil.copyfile(module, home / "src" / module.name)
+            shutil.copytree(ROOT / "src", home / "src", ignore=shutil.ignore_patterns("__pycache__"))
         result = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve()), action, str(path)],
                                 cwd=home, env=profile_env(home), timeout=60)
         self.assertEqual(result.returncode, expected, action)
@@ -226,16 +285,49 @@ class Migration(unittest.TestCase):
         before = path.read_bytes()
         self.run_child("before", path, expected=INTERRUPTED)
         self.assertEqual(before, path.read_bytes())
-        self.assertIn(b"PENDING_HASH=", settings(self.home).read_bytes())
+        self.assertIn(b"PENDING_FORMAT=4", settings(self.home).read_bytes())
         self.run_child("migrate", path)
         self.run_child("reopen", path)
 
     def test_exit_after_replace_then_reopen(self):
         path = legacy_profile(self.home, custom=True)
         self.run_child("after", path, expected=INTERRUPTED)
-        self.assertIn(b"PENDING_HASH=", settings(self.home).read_bytes())
+        self.assertIn(b"PENDING_FORMAT=4", settings(self.home).read_bytes())
         self.run_child("reopen", path)
         self.run_child("reopen", path)
+
+    def test_a_1_2_2_profile_upgrades_and_reopens_after_a_restore(self):
+        path = vault3_profile(self.home)
+        self.run_child("upgrade3", path)
+        self.run_child("finished3", path)
+        dest = self.home.parent / "perfil restaurado"
+        self.run_child("finished3", restore_to(self.home, path, dest), dest)
+
+    def test_a_1_2_2_profile_exit_after_replace_then_reopen(self):
+        path = vault3_profile(self.home)
+        self.run_child("exit3", path, expected=INTERRUPTED)
+        config = settings(self.home).read_bytes()
+        self.assertIn(b"PENDING_FORMAT=4", config)
+        self.assertIn(b"APP_PIN_HASH=", config)
+        self.assertTrue(path.read_bytes().startswith(b"[VAULT4]"))
+        self.run_child("finished3", path)
+        self.run_child("finished3", path)
+
+    def test_two_1_2_2_vaults_exit_between_them_then_finish(self):
+        path = vault3_profile(self.home, second=True)
+        self.run_child("exit3", path, expected=INTERRUPTED)
+        config = settings(self.home).read_bytes()
+        self.assertIn(b"ROTATION=", config)
+        self.assertIn(b"PENDING_FORMAT=4", config)
+        self.assertTrue(path.read_bytes().startswith(b"[VAULT4]"))
+        self.assertTrue((path.parent / "segunda.vault").read_bytes().startswith(b"[VAULT3]"))
+        self.run_child("finished3", path)
+        self.run_child("finished3", path)
+
+    def test_two_1_2_2_vaults_upgrade_together(self):
+        path = vault3_profile(self.home, second=True)
+        self.run_child("upgrade3", path)
+        self.run_child("finished3", path)
 
     def test_corrupt_record_preserves_previous_profile(self):
         path = legacy_profile(self.home, custom=True)
@@ -252,7 +344,8 @@ class Migration(unittest.TestCase):
 
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] in (
-            "migrate", "reject", "before", "after", "reopen", "wrong_folder", "rotate", "recover_rotation"):
+            "migrate", "reject", "before", "after", "reopen", "wrong_folder", "rotate", "recover_rotation",
+            "upgrade3", "exit3", "finished3"):
         child(sys.argv[1], Path(sys.argv[2]))
     else:
         unittest.main()
