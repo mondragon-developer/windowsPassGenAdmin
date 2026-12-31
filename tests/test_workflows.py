@@ -6,6 +6,7 @@ in another layout fails and has to be rewritten. They guard against mistakes, no
 who sets out to hide one: an event name spelled with escape characters would get past them.
 `Guard` holds the checks themselves to account.
 """
+import hashlib
 from pathlib import Path
 import re
 import unittest
@@ -89,18 +90,19 @@ class Workflows(unittest.TestCase):
             with self.subTest(workflow=path.name):
                 self.assertEqual(problems(path.read_text(encoding="utf-8")), [])
 
-    def test_every_pull_request_is_checked(self):
+    # What `Checks` says, with the versions of its pinned actions left out.
+    CHECKS = "892aec9d072f5321efa347820474e79748174fde18313313bb6c3275125c372f"
+
+    def test_the_checks_change_only_on_purpose(self):
+        """A tripwire: whoever changes what runs on every pull request changes this test in the same commit.
+
+        A newer release of a pinned action does not count, so that Dependabot's weekly proposals pass.
+        """
         self.assertIn("ci.yml", [path.name for path in WORKFLOWS])
         text = (FOLDER / "ci.yml").read_text(encoding="utf-8")
-        # Every pull request starts the workflow: its trigger takes no filter.
-        self.assertRegex(text, r"(?m)^on:\n  pull_request:\n  \S")
-        # The checks are there, on both systems, and nothing but the weekly run skips a job or lets it fail quietly.
-        for line in ("        run: python -W error -m unittest discover -s tests -v",
-                     "        run: python tests/run_native.py --browser",
-                     "        os: [windows-latest, macos-latest]"):
-            self.assertIn(line + "\n", text)
-        self.assertEqual(set(re.findall(r"(?m)^ *if:.*$", text)), {"    if: github.event_name != 'schedule'"})
-        self.assertNotIn("continue-on-error", text)
+        says = hashlib.sha256(re.sub(r"(?m)@[0-9a-f]{40} # v\d+(\.\d+)*$", "@pin", text).encode("utf-8")).hexdigest()
+        self.assertEqual(says, self.CHECKS, f"`Checks` changed. If every pull request still gets the whole suite, the "
+                         f"packaged app on Windows and macOS, and every other job it had, set CHECKS to {says}.")
 
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
