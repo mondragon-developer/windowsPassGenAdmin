@@ -13,6 +13,7 @@ class Opened:
     master_key: bytes
     header: layout.Header
     entries: list[dict]
+    by_passphrase: bool = False  # only then was the slot opened, which proves the key id and the epoch
 
 
 def _serialize(entry_list):
@@ -111,14 +112,32 @@ def open_with_passphrase(data, passphrase):
     parts = layout.unpack(data)
     header = layout.decode_header(parts.header)
     slot_key = keys.stretch(passphrase, header.slot.salt, header.slot.params)
-    return _open(parts, header, _open_slot(header, slot_key))
+    return replace(_open(parts, header, _open_slot(header, slot_key)), by_passphrase=True)
 
 
 def open_with_key(data, master_key):
+    """Open a file with a master key that is already held.
+
+    The slot is not checked: the key id, epoch and slot of the file this returns are
+    whatever the holder of that key wrote. `may_replace` takes that into account.
+    """
     if type(master_key) is not bytes or len(master_key) != keys.KEY_BYTES:
         raise VaultError("Unsupported key settings.")
     parts = layout.unpack(data)
     return _open(parts, layout.decode_header(parts.header), master_key)
+
+
+def may_replace(opened, trusted):
+    """Whether an opened file may take the place of the one whose header a device trusts.
+
+    `trusted` must come from a file that was opened, never from `peek`. A file opened with
+    a held key may differ only in its revision, which may not be lower; when this refuses
+    one, drop the key, open the file with the passphrase and ask again.
+    """
+    if opened.by_passphrase:
+        return layout.not_older(opened.header, trusted)
+    header = opened.header
+    return header.revision >= trusted.revision and replace(header, revision=trusted.revision) == trusted
 
 
 def save(opened, entry_list, *, rng=os.urandom):
@@ -147,10 +166,10 @@ def change_passphrase(opened, passphrase, *, params=None, rng=os.urandom):
 
 
 def rotate(opened, passphrase, *, params=None, rng=os.urandom):
-    """The bytes of the next revision under a new master key, in a new epoch.
+    """The bytes of the first revision of a new epoch, under a new master key.
 
     A file sealed with the retired key can still be opened with its passphrase; it is
-    `not_older` that refuses it. Without `params` the key settings are kept, or raised
+    `may_replace` that refuses it. Without `params` the key settings are kept, or raised
     to the default when lower.
 
     `opened` still describes the previous file: open the returned bytes before the next write.
@@ -161,5 +180,5 @@ def rotate(opened, passphrase, *, params=None, rng=os.urandom):
     master_key = rng(keys.KEY_BYTES)
     epoch = old.epoch + 1
     slot, slot_key = _slot(passphrase, master_key, old.vault_id, key_id, epoch, params, rng)
-    header = replace(old, key_id=key_id, epoch=epoch, revision=old.revision + 1, slot=slot)
+    header = replace(old, key_id=key_id, epoch=epoch, revision=1, slot=slot)
     return _file(master_key, header, opened.entries, rng, slot_key)

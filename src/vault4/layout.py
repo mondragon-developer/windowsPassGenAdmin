@@ -63,16 +63,16 @@ def _parse(raw):
     if (set(value) != HEADER_KEYS or set(slot) != SLOT_KEYS or slot["kdf"] != "argon2id"
             or type(version) is not int or version != 4
             or not all(type(c) is int and 1 <= c <= MAX_INT for c in counters)
-            or not all(type(s) is int for s in settings)
+            or not all(type(s) is int and 0 <= s <= MAX_INT for s in settings)
             or not all(isinstance(i, str) and re.fullmatch("[0-9a-f]{32}", i) for i in ids)):
         raise VaultError("Invalid vault.")
     salt, nonce = _bytes(slot["salt"], SALT_BYTES), _bytes(slot["nonce"], NONCE_BYTES)
     wrapped = _bytes(slot["wrapped"], WRAPPED_BYTES)
-    params = KdfParams(*settings).check()
-    header = Header(*ids, *counters, Slot(params, salt, nonce, wrapped))
+    header = Header(*ids, *counters, Slot(KdfParams(*settings), salt, nonce, wrapped))
     # One spelling only: this refuses whitespace, key order, repeated keys, 1.0 for 1, escapes and UTF-16.
     if _serialize(header) != raw:
         raise VaultError("Invalid vault.")
+    header.slot.params.check()  # after the spelling, so every implementation gives a header the same refusal
     return header
 
 
@@ -97,10 +97,12 @@ def encode_header(header):
 
 
 def not_older(candidate, trusted):
-    """Whether a device that trusts one file of a vault may accept another in its place.
+    """Whether a file opened with the passphrase may take the place of the one a device trusts.
 
-    Both headers must come from files that were opened, never from `peek`. A rotation
-    starts a new epoch, so a file sealed with a retired key stays older at any revision.
+    For a file opened with a held key this is not enough: `codec.may_replace` applies the
+    right rule to either. Both headers must come from files that were opened, never from
+    `peek`. A rotation starts a new epoch, so a file sealed with a retired key stays older
+    at any revision.
     """
     if candidate.vault_id != trusted.vault_id:
         return False

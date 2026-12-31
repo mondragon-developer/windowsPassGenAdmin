@@ -100,6 +100,55 @@
    "stage": "header"
   },
   {
+   "error": "invalid",
+   "file": "W1ZBVUxUNF0AAAEyeyJlcG9jaCI6MCwia2V5X2lkIjoiOWEyZmI5ZDM4MTVkODBiMDIzNzhjOTAzMjU3N2JkZTEiLCJyZXZpc2lvbiI6MSwic2xvdCI6eyJrZGYiOiJhcmdvbjJpZCIsIm0iOjE5NDU2LCJub25jZSI6ImR5WjNEbldQMXNSN3dncnUiLCJwIjoxLCJzYWx0IjoiLzRQR3ZsYmZNSEdkY2hwTzM3bTUzQT09IiwidCI6Miwid3JhcHBlZCI6IlZqZ2RLVVdmMlk2RStIeitKWVRjc09GWCtWaGhNUE83bUNZR2VkQTZVZjhCQUYxSGZwZ2ovNU5GMjZpRFZTTDYifSwidiI6NCwidmF1bHRfaWQiOiIwNzcyMDBjYWY2NGYzN2M5ZmFjNDFlMTQ4MmQ2YTA3MyJ9SliKCm8Js8Gwhq8nDYUA3LS5XxsIiIWQaCiC9WpZx1ssstiBYQifUhT7rCT/GfILjvpnJl/zm0i+TwuUDAVk3L8xE6prSkh6M/c=",
+   "name": "header-epoch-zero",
+   "passphrase": "pelican lantern canyon frost",
+   "stage": "header"
+  },
+  {
+   "error": "invalid",
+   "file": "W1ZBVUxUNF0AAAFBeyJlcG9jaCI6OTAwNzE5OTI1NDc0MDk5Miwia2V5X2lkIjoiOWEyZmI5ZDM4MTVkODBiMDIzNzhjOTAzMjU3N2JkZTEiLCJyZXZpc2lvbiI6MSwic2xvdCI6eyJrZGYiOiJhcmdvbjJpZCIsIm0iOjE5NDU2LCJub25jZSI6ImR5WjNEbldQMXNSN3dncnUiLCJwIjoxLCJzYWx0IjoiLzRQR3ZsYmZNSEdkY2hwTzM3bTUzQT09IiwidCI6Miwid3JhcHBlZCI6IlZqZ2RLVVdmMlk2RStIeitKWVRjc09GWCtWaGhNUE83bUNZR2VkQTZVZjhCQUYxSGZwZ2ovNU5GMjZpRFZTTDYifSwidiI6NCwidmF1bHRfaWQiOiIwNzcyMDBjYWY2NGYzN2M5ZmFjNDFlMTQ4MmQ2YTA3MyJ9SliKCm8Js8Gwhq8nDYUA3LS5XxsIiIWQaCiC9WpZx1ssstiBYQifUhT7rCT/GfILjvpnJl/zm0i+TwuUDAVk3L8xE6prSkh6M/c=",
+   "name": "header-epoch-not-safe",
+   "passphrase": "pelican lantern canyon frost",
+   "stage": "header"
+  },
+  {
+   "error": "invalid",
+   "file": "W1ZBVUxUNF0AAAEyeyJlcG9jaCI6MSwia2V5X2lkIjoiOWEyZmI5ZDM4MTVkODBiMDIzNzhjOTAzMjU3N2JkZTEiLCJyZXZpc2lvbiI6MCwic2xvdCI6eyJrZGYiOiJhcmdvbjJpZCIsIm0iOjE5NDU2LCJub25jZSI6ImR5WjNEbldQMXNSN3dncnUiLCJwIjoxLCJzYWx0IjoiLzRQR3ZsYmZNSEdkY2hwTzM3bTUzQT09IiwidCI6Miwid3JhcHBlZCI6IlZqZ2RLVVdmMlk2RStIeitKWVRjc09GWCtWaGhNUE83bUNZR2VkQTZVZjhCQUYxSGZwZ2ovNU5GMjZpRFZTTDYifSwidiI6NCwidmF1bHRfaWQiOiIwNzcyMDBjYWY2NGYzN2M5ZmFjNDFlMTQ4MmQ2YTA3MyJ9SliKCm8Js8Gwhq8nDYUA3LS5XxsIiIWQaCiC9WpZx1ssstiBYQifUhT7rCT/GfILjvpnJl/zm0i+TwuUDAVk3L8xE6prSkh6M/c=",
+   "name": "header-revision-zero",
+   "passphrase": "pelican lantern canyon frost",
+   "stage": "header"
+  },
+  {
+   "error": "invalid",
+   "file": "W1ZBVUxUNF0AAAFBeyJlcG9jaCI6MSwia2V5X2lkIjoiOWEyZmI5ZDM4MTVkODBiMDIzNzhjOTAzMjU3N2JkZTEiLCJyZXZpc2lvbiI6OTAwNzE5OTI1NDc0MDk5Miwic2xvdCI6eyJrZGYiOiJhcmdvbjJpZCIsIm0iOjE5NDU2LCJub25jZSI6ImR5WjNEbldQMXNSN3dncnUiLCJwIjoxLCJzYWx0IjoiLzRQR3ZsYmZNSEdkY2hwTzM3bTUzQT09IiwidCI6Miwid3JhcHBlZCI6IlZqZ2RLVVdmMlk2RStIeitKWVRjc09GWCtWaGhNUE83bUNZR2VkQTZVZjhCQUYxSGZwZ2ovNU5GMjZpRFZTTDYifSwidiI6NCwidmF1bHRfaWQiOiIwNzcyMDBjYWY2NGYzN2M5ZmFjNDFlMTQ4MmQ2YTA3MyJ9SliKCm8Js8Gwhq8nDYUA3LS5XxsIiIWQaCiC9WpZx1ssstiBYQifUhT7rCT/GfILjvpnJl/zm0i+TwuUDAVk3L8xE6prSkh6M/c=",
+   "name": "header-revision-not-safe",
+   "passphrase": "pelican lantern canyon frost",
+   "stage": "header"
+  },
+  {
+   "error": "invalid",
+   "file": "W1ZBVUxUNF0AAAE0eyJlcG9jaCI6MSwia2V5X2lkIjoiOWEyZmI5ZDM4MTVkODBiMDIzNzhjOTAzMjU3N2JkZTEiLCJyZXZpc2lvbiI6MSwic2xvdCI6eyJrZGYiOiJhcmdvbjJpZCIsIm0iOjE5NDU2LjAsIm5vbmNlIjoiZHlaM0RuV1Axc1I3d2dydSIsInAiOjEsInNhbHQiOiIvNFBHdmxiZk1IR2RjaHBPMzdtNTNBPT0iLCJ0IjoyLCJ3cmFwcGVkIjoiVmpnZEtVV2YyWTZFK0h6K0pZVGNzT0ZYK1ZoaE1QTzdtQ1lHZWRBNlVmOEJBRjFIZnBnai81TkYyNmlEVlNMNiJ9LCJ2Ijo0LCJ2YXVsdF9pZCI6IjA3NzIwMGNhZjY0ZjM3YzlmYWM0MWUxNDgyZDZhMDczIn1KWIoKbwmzwbCGrycNhQDctLlfGwiIhZBoKIL1alnHWyyy2IFhCJ9SFPusJP8Z8guO+mcmX/ObSL5PC5QMBWTcvzETqmtKSHoz9w==",
+   "name": "header-memory-as-float",
+   "passphrase": "pelican lantern canyon frost",
+   "stage": "header"
+  },
+  {
+   "error": "invalid",
+   "file": "W1ZBVUxUNF0AAAE9eyJlcG9jaCI6MSwia2V5X2lkIjoiOWEyZmI5ZDM4MTVkODBiMDIzNzhjOTAzMjU3N2JkZTEiLCJyZXZpc2lvbiI6MSwic2xvdCI6eyJrZGYiOiJhcmdvbjJpZCIsIm0iOjkwMDcxOTkyNTQ3NDA5OTIsIm5vbmNlIjoiZHlaM0RuV1Axc1I3d2dydSIsInAiOjEsInNhbHQiOiIvNFBHdmxiZk1IR2RjaHBPMzdtNTNBPT0iLCJ0IjoyLCJ3cmFwcGVkIjoiVmpnZEtVV2YyWTZFK0h6K0pZVGNzT0ZYK1ZoaE1QTzdtQ1lHZWRBNlVmOEJBRjFIZnBnai81TkYyNmlEVlNMNiJ9LCJ2Ijo0LCJ2YXVsdF9pZCI6IjA3NzIwMGNhZjY0ZjM3YzlmYWM0MWUxNDgyZDZhMDczIn1KWIoKbwmzwbCGrycNhQDctLlfGwiIhZBoKIL1alnHWyyy2IFhCJ9SFPusJP8Z8guO+mcmX/ObSL5PC5QMBWTcvzETqmtKSHoz9w==",
+   "name": "header-memory-not-safe",
+   "passphrase": "pelican lantern canyon frost",
+   "stage": "header"
+  },
+  {
+   "error": "invalid",
+   "file": "W1ZBVUxUNF0AAAFJeyJlcG9jaCI6IDEsICJrZXlfaWQiOiAiOWEyZmI5ZDM4MTVkODBiMDIzNzhjOTAzMjU3N2JkZTEiLCAicmV2aXNpb24iOiAxLCAic2xvdCI6IHsia2RmIjogImFyZ29uMmlkIiwgIm0iOiAxMDI0LCAibm9uY2UiOiAiZHlaM0RuV1Axc1I3d2dydSIsICJwIjogMSwgInNhbHQiOiAiLzRQR3ZsYmZNSEdkY2hwTzM3bTUzQT09IiwgInQiOiAyLCAid3JhcHBlZCI6ICJWamdkS1VXZjJZNkUrSHorSllUY3NPRlgrVmhoTVBPN21DWUdlZEE2VWY4QkFGMUhmcGdqLzVORjI2aURWU0w2In0sICJ2IjogNCwgInZhdWx0X2lkIjogIjA3NzIwMGNhZjY0ZjM3YzlmYWM0MWUxNDgyZDZhMDczIn1KWIoKbwmzwbCGrycNhQDctLlfGwiIhZBoKIL1alnHWyyy2IFhCJ9SFPusJP8Z8guO+mcmX/ObSL5PC5QMBWTcvzETqmtKSHoz9w==",
+   "name": "header-misspelled-and-out-of-range",
+   "passphrase": "pelican lantern canyon frost",
+   "stage": "header"
+  },
+  {
    "error": "settings",
    "file": "W1ZBVUxUNF0AAAEyeyJlcG9jaCI6MSwia2V5X2lkIjoiOWEyZmI5ZDM4MTVkODBiMDIzNzhjOTAzMjU3N2JkZTEiLCJyZXZpc2lvbiI6MSwic2xvdCI6eyJrZGYiOiJhcmdvbjJpZCIsIm0iOjE5NDU1LCJub25jZSI6ImR5WjNEbldQMXNSN3dncnUiLCJwIjoxLCJzYWx0IjoiLzRQR3ZsYmZNSEdkY2hwTzM3bTUzQT09IiwidCI6Miwid3JhcHBlZCI6IlZqZ2RLVVdmMlk2RStIeitKWVRjc09GWCtWaGhNUE83bUNZR2VkQTZVZjhCQUYxSGZwZ2ovNU5GMjZpRFZTTDYifSwidiI6NCwidmF1bHRfaWQiOiIwNzcyMDBjYWY2NGYzN2M5ZmFjNDFlMTQ4MmQ2YTA3MyJ9SliKCm8Js8Gwhq8nDYUA3LS5XxsIiIWQaCiC9WpZx1ssstiBYQifUhT7rCT/GfILjvpnJl/zm0i+TwuUDAVk3L8xE6prSkh6M/c=",
    "name": "memory-too-small",
@@ -252,6 +301,34 @@
    "name": "payload-lone-surrogate",
    "passphrase": "pelican lantern canyon frost",
    "stage": "payload"
+  },
+  {
+   "error": "invalid",
+   "file": "W1ZBVUxUNF0AAAEyeyJlcG9jaCI6MSwia2V5X2lkIjoiOWEyZmI5ZDM4MTVkODBiMDIzNzhjOTAzMjU3N2JkZTEiLCJyZXZpc2lvbiI6MSwic2xvdCI6eyJrZGYiOiJhcmdvbjJpZCIsIm0iOjE5NDU2LCJub25jZSI6ImR5WjNEbldQMXNSN3dncnUiLCJwIjoxLCJzYWx0IjoiLzRQR3ZsYmZNSEdkY2hwTzM3bTUzQT09IiwidCI6Miwid3JhcHBlZCI6IlZqZ2RLVVdmMlk2RStIeitKWVRjc09GWCtWaGhNUE83bUNZR2VkQTZVZjhCQUYxSGZwZ2ovNU5GMjZpRFZTTDYifSwidiI6NCwidmF1bHRfaWQiOiIwNzcyMDBjYWY2NGYzN2M5ZmFjNDFlMTQ4MmQ2YTA3MyJ9RSHukSPoit53GVCDvayIQNqaOIOiDC4WDZsKaig+ge0ywt14xJSKB60qqSK52i5qCE4esVcNdHPfOp7tB+qB10deqXsECaTPOZtRbkF8F79Zx7dU62G+25ztX+tF8fz3s+Ut/vpO1JNEgPVUkaPOe7lzCv45+wLG0uhdiCgYtgCTWrWU7eL5DH2WeJjpjFt+xIcGSLybdOyySAaeaGNvSYiX4uEZwtDC7qzqMsXhlHLEnAchkhcepbsf3dVXn367KUC9bMjyycSnNj52t5tDoj3QYFQBf2M=",
+   "name": "payload-updated-negative",
+   "passphrase": "pelican lantern canyon frost",
+   "stage": "payload"
+  },
+  {
+   "error": "invalid",
+   "file": "W1ZBVUxUNF0AAAEyeyJlcG9jaCI6MSwia2V5X2lkIjoiOWEyZmI5ZDM4MTVkODBiMDIzNzhjOTAzMjU3N2JkZTEiLCJyZXZpc2lvbiI6MSwic2xvdCI6eyJrZGYiOiJhcmdvbjJpZCIsIm0iOjE5NDU2LCJub25jZSI6ImR5WjNEbldQMXNSN3dncnUiLCJwIjoxLCJzYWx0IjoiLzRQR3ZsYmZNSEdkY2hwTzM3bTUzQT09IiwidCI6Miwid3JhcHBlZCI6IlZqZ2RLVVdmMlk2RStIeitKWVRjc09GWCtWaGhNUE83bUNZR2VkQTZVZjhCQUYxSGZwZ2ovNU5GMjZpRFZTTDYifSwidiI6NCwidmF1bHRfaWQiOiIwNzcyMDBjYWY2NGYzN2M5ZmFjNDFlMTQ4MmQ2YTA3MyJ9UvJxkPjq3vgINDYC8B7A9OMcULoIpjevIshMFtVBc4YKr5F5mSMAB8hyW/GSkbxpNaJHN3LisOUpiOc79IdjDBv2Koh9TxJz/hVYO1zITc3TLqAR6l+iWQalN9Cv2sMqGu1ZsytJHi6LrejEPnY2sZFSLHOUYOUoZSKtNRSse6VFs/itENDKUCsmbpUrVM+8UJKRqQJpf79ZwVogfI6kHVAZ2FMhPJcRI7nogu15jp6tECWyKdwUas+YuELujZtTq12m71DeDKZCd4wMiu0Xb0jmNB/4TLp/oScX/XDSopGpJ8oo0g==",
+   "name": "payload-updated-not-safe",
+   "passphrase": "pelican lantern canyon frost",
+   "stage": "payload"
+  },
+  {
+   "error": "invalid",
+   "file": "W1ZBVUxUNF0AAAEyeyJlcG9jaCI6MSwia2V5X2lkIjoiOWEyZmI5ZDM4MTVkODBiMDIzNzhjOTAzMjU3N2JkZTEiLCJyZXZpc2lvbiI6MSwic2xvdCI6eyJrZGYiOiJhcmdvbjJpZCIsIm0iOjE5NDU2LCJub25jZSI6ImR5WjNEbldQMXNSN3dncnUiLCJwIjoxLCJzYWx0IjoiLzRQR3ZsYmZNSEdkY2hwTzM3bTUzQT09IiwidCI6Miwid3JhcHBlZCI6IlZqZ2RLVVdmMlk2RStIeitKWVRjc09GWCtWaGhNUE83bUNZR2VkQTZVZjhCQUYxSGZwZ2ovNU5GMjZpRFZTTDYifSwidiI6NCwidmF1bHRfaWQiOiIwNzcyMDBjYWY2NGYzN2M5ZmFjNDFlMTQ4MmQ2YTA3MyJ95h26U2/7vyRck3u4IbmPSLqoEmlplq7rT6cdruOEV17hg5t0vQjrlCsWV+zuBDjW2iN31MTS9UIBwd2/PV063lGZqQSdMgInp1/m/fery9EgSB8FUKZHGL4J3VqNWOXBNfztyIm5HgZFw4tuJ/T5WRbS8tHLrnJ3FFnovMLUuWuCXOMHkiZRSOf3tcteFfTNAczrF3cSmpmTQ3+3wMz6hTZCYBNZ04juj02NbgkF+c/wDsQh0gxyW+vaEGYM0dR2QPM5BBRzIMiGdmHbINPKmLVKIVsJBP74/CDJimTDEQ==",
+   "name": "payload-id-uppercase",
+   "passphrase": "pelican lantern canyon frost",
+   "stage": "payload"
+  },
+  {
+   "error": "invalid",
+   "file": "W1ZBVUxUNF0AAAEyeyJlcG9jaCI6MSwia2V5X2lkIjoiOWEyZmI5ZDM4MTVkODBiMDIzNzhjOTAzMjU3N2JkZTEiLCJyZXZpc2lvbiI6MSwic2xvdCI6eyJrZGYiOiJhcmdvbjJpZCIsIm0iOjE5NDU2LCJub25jZSI6ImR5WjNEbldQMXNSN3dncnUiLCJwIjoxLCJzYWx0IjoiLzRQR3ZsYmZNSEdkY2hwTzM3bTUzQT09IiwidCI6Miwid3JhcHBlZCI6IlZqZ2RLVVdmMlk2RStIeitKWVRjc09GWCtWaGhNUE83bUNZR2VkQTZVZjhCQUYxSGZwZ2ovNU5GMjZpRFZTTDYifSwidiI6NCwidmF1bHRfaWQiOiIwNzcyMDBjYWY2NGYzN2M5ZmFjNDFlMTQ4MmQ2YTA3MyJ9viIg4j+jY8y/se+bFcCLqL4C9mUwuzOX2rCUSDcWQmUL1plRCinCarPT4S1nnY2TJWVCTzYEQPq8ycUsCt52cbsMqLYGnMIL62j8Jj+ZoWddUv+VUUv+9GrS6gpTLjfWFBnt/9NRL3/8ZKoCbPV/p/uMhaiphMj9RnXU5ETtEN5w8E45YzyndzOAtUpAVEZlVDAjvbalGwhg+rBfe3lJXzqJAInsSbqF1rtFbuqj10tfxA3rRqEN0bFNfsFHWZKUGW/hdoam4OYpfNIUWNu5B1ccWf8FX/2l0qTtVsI=",
+   "name": "payload-id-wrong-length",
+   "passphrase": "pelican lantern canyon frost",
+   "stage": "payload"
   }
  ],
  "note": "Every value in this file, passphrases and keys included, is published, fictitious test data. Never use any of it in a real vault.",
@@ -386,14 +463,84 @@
       }
      ],
      "epoch": 2,
-     "file": "W1ZBVUxUNF0AAAEyeyJlcG9jaCI6Miwia2V5X2lkIjoiZDQwZGRkM2RjNGU4ODIwNzRlMDU2Y2EzZGE2MTgxMTYiLCJyZXZpc2lvbiI6NCwic2xvdCI6eyJrZGYiOiJhcmdvbjJpZCIsIm0iOjY1NTM2LCJub25jZSI6IjY4TXR0YVI1cFhQcUJaV1ciLCJwIjoxLCJzYWx0IjoidzZlRjRYdk42dGgydDBXTml4bm1Ndz09IiwidCI6Mywid3JhcHBlZCI6ImlCUFBLUExBWTRLcmhTRjlyb2F4TXBzMldUeVpZRkZtYjlQbnhQRkJBL01LNGdIVGRzYnUycENFNGlGMkVZVDEifSwidiI6NCwidmF1bHRfaWQiOiIyZWFlN2ZlZDVkOGNlNTY5ZGM2YTYwMDY1MjdmNWI2MiJ9WeTNXdxBK4JcArk/tz1qsR6kpwDgY32XkbkCcDJZANAgiR3OCffQdXzkeHTKbB7Xzouwn/hRu8YZhr9MgApiOJbTS1AGWFTIHMToloHIx+N+jvwslIlDp1bCXRoO9b5FQL7/b5DC9DbYvA04GObQ1qhxs9fOf8Yr19KAevRdbjP32KawG/K2Dywiz5afcdJ4SIyuKchmxoUwctgWWBBrG5fD/M56q4hBw/6h9MG31I/cV+Jg21OHhR2Ta417Li2nkbBfjifaGcP1eVLTzKlPBI8Z6aVrRWpuP+Tt7PVBf0rDWKKcA3xO4sLyv2F7KTeGSsZJ0AOnDfucXee+igLfimuaCUcwoigRmnKuGAFJhhl2t79qdjV7SzeHnkL9OCZ6+LaWdI86rNCWzhZNKm3dw+dOR23nBXOcyeFA/IyeVJQFWTn7nR4GHFJGxc4P8RSTjVWPc2CDIAogqNsaNIlWKYPJa1M/pPbtpmvh3gFqgauwNY+wUU4eN5XtkYbOoVydRArMQG6eDn1nS8xqy4XzCXEXWDVMa7jz3OqLz6I1qKgkw9zFxxygGCcQEAjExKmhOjFGhhkCCC7j7Fn8XKT9aOuPsgwwlStQgKI0HW8jmTSqBgkrC/aJ9xDSXhQxN/KFBFejmISr1LppcC/5c0o3AN5mJ3fhmoAGkSU4lt0EoQZZFIKbzlE=",
+     "file": "W1ZBVUxUNF0AAAEyeyJlcG9jaCI6Miwia2V5X2lkIjoiZDQwZGRkM2RjNGU4ODIwNzRlMDU2Y2EzZGE2MTgxMTYiLCJyZXZpc2lvbiI6MSwic2xvdCI6eyJrZGYiOiJhcmdvbjJpZCIsIm0iOjY1NTM2LCJub25jZSI6IjY4TXR0YVI1cFhQcUJaV1ciLCJwIjoxLCJzYWx0IjoidzZlRjRYdk42dGgydDBXTml4bm1Ndz09IiwidCI6Mywid3JhcHBlZCI6ImlCUFBLUExBWTRLcmhTRjlyb2F4TXBzMldUeVpZRkZtYjlQbnhQRkJBL01LNGdIVGRzYnUycENFNGlGMkVZVDEifSwidiI6NCwidmF1bHRfaWQiOiIyZWFlN2ZlZDVkOGNlNTY5ZGM2YTYwMDY1MjdmNWI2MiJ9WeTNXdxBK4JcArk/tz1qsR6kpwDgY32XkbkCcDJZANAgiR3OCffQdXzkeHTKbB7Xzouwn/hRu8YZhr9MgApiOJbTS1AGWFTIHMToloHIx+N+jvwslIlDp1bCXRoO9b5FQL7/b5DC9DbYvA04GObQ1qhxs9fOf8Yr19KAevRdbjP32KawG/K2Dywiz5afcdJ4SIyuKchmxoUwctgWWBBrG5fD/M56q4hBw/6h9MG31I/cV+Jg21OHhR2Ta417Li2nkbBfjifaGcP1eVLTzKlPBI8Z6aVrRWpuP+Tt7PVBf0rDWKKcA3xO4sLyv2F7KTeGSsZJ0AOnDfucXee+igLfimuaCUcwoigRmnKuGAFJhhl2t79qdjV7SzeHnkL9OCZ6+LaWdI86rNCWzhZNKm3dw+dOR23nBXOcyeFA/IyeVJQFWTn7nR4GHFJGxc4P8RSTjVWPc2CDIAogqNsaNIlWKYPJa1M/pPbtpmvh3gFqgauwNY+wUU4eN5XtkYbOoVydRArMQG6eDn1nS8xqy4XzCXEXWDVMa7jz3OqLz6I1qKgkw9zFxxygGCcQEAjExKmhOjFGhhkCCC7j7Fn8XKT9aOuPsgwwlStQgKI0HW8jmTSqBgkrC/aJ9xDSXhQxN/KFBFejmISr1LppcC/5c0o3AN5mJ3fhmqSWMWgi8fxFktVg3zKSXyw=",
      "key_id": "d40ddd3dc4e882074e056ca3da618116",
      "master_key": "b01010ea486e2c529e6b4d4875f27b1b205db948e59e6a2c988ed39ca631308a",
      "op": "rotate",
      "passphrase": "cobalt meadow pebble evening",
-     "revision": 4,
+     "revision": 1,
      "server_auth": "14533f239a7828bfd4c51c1fbdd27121a87fc736d2507de10c8e87cfd6270187",
      "slot_key": "450c234b95930725d324fc7dc81efbd6e26e119ca7f04f2ace10b68fde11fe14"
+    },
+    {
+     "content_key": "75d5c71ffb894b6f32c7a77e243b3ffa3847e3a035994adbde28c04dcaeeac20",
+     "entries": [
+      {
+       "id": "b9bc99d2ef7d2777f6df4a88654f6de3",
+       "password": "silver-Orchard-93#",
+       "site": "forum.example.invalid",
+       "updated": 1700000002,
+       "username": "third-user"
+      },
+      {
+       "id": "1e8d33b65234ed493b6a46cbd7d79779",
+       "password": "quiet-Harbor-72?",
+       "site": "shop.example.invalid",
+       "updated": 1700000001,
+       "username": "second-user"
+      },
+      {
+       "id": "4796c525a80963dfe90fd53d3b4b5eb0",
+       "password": "amber-Falcon-41!",
+       "site": "mail.example.invalid",
+       "updated": 1700000000,
+       "username": "first-user"
+      }
+     ],
+     "epoch": 2,
+     "file": "W1ZBVUxUNF0AAAEyeyJlcG9jaCI6Miwia2V5X2lkIjoiZDQwZGRkM2RjNGU4ODIwNzRlMDU2Y2EzZGE2MTgxMTYiLCJyZXZpc2lvbiI6Miwic2xvdCI6eyJrZGYiOiJhcmdvbjJpZCIsIm0iOjY1NTM2LCJub25jZSI6IjY4TXR0YVI1cFhQcUJaV1ciLCJwIjoxLCJzYWx0IjoidzZlRjRYdk42dGgydDBXTml4bm1Ndz09IiwidCI6Mywid3JhcHBlZCI6ImlCUFBLUExBWTRLcmhTRjlyb2F4TXBzMldUeVpZRkZtYjlQbnhQRkJBL01LNGdIVGRzYnUycENFNGlGMkVZVDEifSwidiI6NCwidmF1bHRfaWQiOiIyZWFlN2ZlZDVkOGNlNTY5ZGM2YTYwMDY1MjdmNWI2MiJ9y3vRiW9eFEasfwyBMQm5vo3UQHuk9cM9kc7Ij4avU5g7gkvF8ea1WvBS1v8PmWq9qOEsCP/LbPsGusQ6lkabUq0zT5OKu6Gz3njS/1uSHg7N3/5elrL3oUHg8xXbDdwTIr0p3jXCPfZhKPL0eW+ayYS59kysLg3XpHdYREI3EKzb4ttLHrR1+9fJ5UarumbO+uWmRcIgbHEviGxqsnf8oUOerMYFrYGikcMEQoufw2hOQsRY6JtwX8tfaVjGddQorhZ3EGSKjQ2nfHn7rktfLi7SbfU3n9ePeuOWbat4VulD8m3eKjthlvy4ZOYtoX20sEf2dAzfbW5yzAGGi4WgMV3h9k07dXSHj0Zg6jgE/RgKMnD9baeoWAVnRmOXnhTvyWuQLVoHP7D6XAF07ka/GHEyolC2/97HzTc3LY383oy6+7AVRqdlZLbDqnDg5FUJSE1bRDWTHD8urJzh0i+dIm93MuH1dpOSmdrxLsdSeNwGQIWwG32iKY5MGbxeqCzmMoukjMqKpVba0pB5TDk3JYm6XiTN3nC4JIcR49GdU8ePUH/hpadhtWvNE/nwguTC6rJB8pLadsnOYvkpr/qPvyGOyPjb9M1+AQaOTt4NH7EzcmTOX2UFStAXAugTK/hK+eetcpNUD5mu9DIDuGcoX/jB2Dc2iVKflyoDfjzcyKmQDypyghE=",
+     "key_id": "d40ddd3dc4e882074e056ca3da618116",
+     "master_key": "b01010ea486e2c529e6b4d4875f27b1b205db948e59e6a2c988ed39ca631308a",
+     "op": "save",
+     "passphrase": "cobalt meadow pebble evening",
+     "revision": 2,
+     "server_auth": "14533f239a7828bfd4c51c1fbdd27121a87fc736d2507de10c8e87cfd6270187",
+     "slot_key": "450c234b95930725d324fc7dc81efbd6e26e119ca7f04f2ace10b68fde11fe14"
+    },
+    {
+     "content_key": "13d889f5da2916eb664b763e4379f4368b9ca58d9e6f6d31960bc1be21fd7ec1",
+     "entries": [
+      {
+       "id": "b9bc99d2ef7d2777f6df4a88654f6de3",
+       "password": "silver-Orchard-93#",
+       "site": "forum.example.invalid",
+       "updated": 1700000002,
+       "username": "third-user"
+      },
+      {
+       "id": "1e8d33b65234ed493b6a46cbd7d79779",
+       "password": "quiet-Harbor-72?",
+       "site": "shop.example.invalid",
+       "updated": 1700000001,
+       "username": "second-user"
+      },
+      {
+       "id": "4796c525a80963dfe90fd53d3b4b5eb0",
+       "password": "amber-Falcon-41!",
+       "site": "mail.example.invalid",
+       "updated": 1700000000,
+       "username": "first-user"
+      }
+     ],
+     "epoch": 2,
+     "file": "W1ZBVUxUNF0AAAEyeyJlcG9jaCI6Miwia2V5X2lkIjoiZDQwZGRkM2RjNGU4ODIwNzRlMDU2Y2EzZGE2MTgxMTYiLCJyZXZpc2lvbiI6Mywic2xvdCI6eyJrZGYiOiJhcmdvbjJpZCIsIm0iOjY1NTM2LCJub25jZSI6IlRzTEZOTFljdFA1WlhsYlYiLCJwIjoxLCJzYWx0IjoiUytseHRneGhWb3FEa0thdWhQZkhiQT09IiwidCI6Mywid3JhcHBlZCI6Im5oQVhtVWhZQ011bVBiWW13VmFOVkUrMU81VFpHaDRhVHp2RS9zK1V1d2dpNnRBRkpHckNxV0FlOWdYZTZTMTcifSwidiI6NCwidmF1bHRfaWQiOiIyZWFlN2ZlZDVkOGNlNTY5ZGM2YTYwMDY1MjdmNWI2MiJ9vidZ6p6M24UPZhBW0WtdDcANAVQ1CUpO34o5EjDiTUex9gYkur8a8bB5NY6Uh2eAvzpbNiW231VHOg7mrNtrHAbtN3rhJli5EEPsyRQqijlGb17L8OrXv5Eyid2SyEjZWTxZAHaptzfpSi+EYtO0bGEcx3pxNSgOcgEst+C8s8PVF9ZFXKNkZldndATcfEvD7j6e2ydfagQ7gr7udosQGJQLf/63dxJPm1l3hyt0mbx7JOE0cd8pbsvNqU5+V/ui22h0u4aMf4hraieVgsymhRR7vIYVoKgnDF+2RExp1XscZgcbQ+pLlB98WHAzCPoMzStv8LkeoJXOemDnTNpz/7LathAocoMZ75iS94kaJ6J75jz7ykLYVV0vx2aF6G9Wt2HcC3uzDHejL5AHl0940kXUsLySB4j51QlUS3nAQEdRxuj7uhgjJO4blmfXzGuUY7bHbxeDKXXdDeOCo4wG5Gt2VjcI6K630qrvpy2sUQ2+5feXzsav8wpC/ELEMfw9Qn+P5KSBBhuy7Hs0BI42Iv5D7prnVc8nluUk1VFHv7z08VvAH14QN7x5bUFBh6Hxtq2gn36v6ZKHwNmsr6vxi5gbNjaFsQvixbU+1LJaS+Z58b+Ww0RCZU/1ZbcuJ9R5OPoaHe60xTFi1aor6e/PTJTpFV9LMOafd5tWorYOH7pCJyoyYPw=",
+     "key_id": "d40ddd3dc4e882074e056ca3da618116",
+     "master_key": "b01010ea486e2c529e6b4d4875f27b1b205db948e59e6a2c988ed39ca631308a",
+     "op": "change_passphrase",
+     "passphrase": "pelican lantern canyon frost",
+     "revision": 3,
+     "server_auth": "14533f239a7828bfd4c51c1fbdd27121a87fc736d2507de10c8e87cfd6270187",
+     "slot_key": "03a3a20d0389be2bcdae619b19fce31acfa21b6d6549cff331ea68c5ae8c5219"
     }
    ],
    "vault_id": "2eae7fed5d8ce569dc6a6006527f5b62"
