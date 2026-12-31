@@ -265,7 +265,7 @@ git commit -m "Add the file layer of VAULT4: a held key reads and writes only wh
 
 Any other value of `VAULT_FORMAT` or `PENDING_FORMAT` raises `VaultError("This profile was written by a newer SecurePass. Update the app.")` from every operation, before anything is read or written.
 
-**What a passphrase change does** (`change_pin`). First every registered vault is read and its successor built with `vaults.successor(data, current, new, rotate=rotate, legacy=<exactly one registered file>)`, and each row is compared with `expected` when given. Only then:
+**What a passphrase change does** (`change_pin`). First every registered vault is read and its successor built with `vaults.successor(data, current, new, rotate=rotate, legacy=<an older profile with exactly one registered file>)`, and each row is compared with `expected` when given. Only then:
 
 | Profile | Vaults | Commit |
 |---|---|---|
@@ -275,6 +275,12 @@ Any other value of `VAULT_FORMAT` or `PENDING_FORMAT` raises `VaultError("This p
 | older | 2 or more | the manifest sequence, with `PENDING_FORMAT` written beside `ROTATION`. |
 
 A passphrase that does not open a `VAULT4` file (`PassphraseRefused`) is reported as `VaultError("Incorrect current passphrase.")`. An older profile checks `current` against its verifier first, as today. The check "No records to migrate" is removed: files older than `VAULT3` already refuse an empty source in `vault.decode`, and an empty `VAULT3` vault must upgrade.
+
+**Amended after the task review.** Three rules were wrong or missing in the first text of this task, and the handed-over tests now pin each:
+
+- Only an older profile is ever upgraded. A current profile refuses a registered file that is not a `VAULT4` file, with the "Older vault format" message and whatever passphrase is given, in the plan and in the change. With `legacy` granted to any profile with one file, as first written, plain records put in the place of a current vault would have been converted without any check of a passphrase. An older profile whose file is already `VAULT4` is accepted: its verifier and the slot both check the passphrase.
+- A registered vault whose file is missing stops the plan and the change with `VaultError(f"Registered vault missing: {path}. Restore it, or remove its path from OTHER_VAULTS in the settings file, and try again.")`. Before this phase such a profile could still be used day to day; now the upgrade comes first, so the refusal has to say which file and what to do. The web and the console reach it only after the passphrase was accepted.
+- `open_file`, `read_passwords`, `save_password` and `update_password` read the settings first, inside the lock, like every other operation. A profile from a newer app is refused there too, and a change left unfinished is finished before a vault is touched.
 
 **Recovery when the settings are read** (`_read_env_file`):
 
@@ -337,13 +343,13 @@ Expected: errors and failures throughout (for example `TypeError` for the `held`
 - [ ] **Step 4: Run the tests**
 
 Run: `python -m unittest tests.test_security -v`
-Expected: 50 tests, OK (35 in `Storage`, 15 in `Web`).
+Expected: 54 tests, OK (39 in `Storage`, 15 in `Web`).
 
 Run: `python -m unittest tests.test_migration -v`
 Expected: 10 tests, OK.
 
 Run: `python -m unittest discover -s tests -v`
-Expected: 122 tests, OK.
+Expected: 126 tests, OK.
 
 - [ ] **Step 5: Commit**
 
@@ -394,10 +400,10 @@ Expected: failures (for example a session that still has `secret`, and `pin/chan
 - [ ] **Step 3: Run the tests**
 
 Run: `python -m unittest tests.test_security -v`
-Expected: 56 tests, OK (35 in `Storage`, 21 in `Web`).
+Expected: 60 tests, OK (39 in `Storage`, 21 in `Web`).
 
 Run: `python -m unittest discover -s tests -v`
-Expected: 128 tests, OK.
+Expected: 132 tests, OK.
 
 Run: `grep -n "secret" src/sessions.py src/web_app.py`
 Expected: only the two `import secrets` lines and their two uses (`secrets.token_urlsafe`).
@@ -431,6 +437,7 @@ git commit -m "Keep vault keys in a session instead of the passphrase"
 - `changePath()` stops with "Enter your current passphrase" in `#changePathError` when `#pathCurrent` is empty, and otherwise always sends `current`; `previous` is sent only when `#adoptVault` is checked. `#pathCurrent` is cleared whenever the dialog closes.
 - Open File: after the native chooser returns a path, the confirm dialog asks "Enter the passphrase of the selected vault file." and `file/read` is sent with `{path, pin}`. For this the confirm dialog gets a second mode in which Confirm hands back what was typed instead of posting it to `pin/confirm`; an empty value shows "Enter the passphrase." and Cancel, or a lock, resolves to nothing and opens no file. The typed value is kept in no variable after the request is sent.
 - Guide text of the Save Location dialog gains: "Opening or creating a vault needs your passphrase."
+- When `pin/set` answers `upgrade` (an older vault was found without its settings), a profile exists from then on. The page leaves first-run mode before it shows the upgrade dialog: `firstRun` false, `#setupRepeat` hidden and emptied, the button reading "Unlock". Otherwise the unlock after the upgrade would be sent to `pin/set` and refused.
 
 The handed-over browser test checks these through ids that already exist (`#changePinError`, `#changePathError`, `#openFileBtn`, `#confirmPinModal`, `#confirmPinInput`, `#confirmPinSubmit`, `#confirmPinError`, `.password-site`) and through the messages above. For Open File it supplies the answers of the native chooser and of the server itself, and checks that the page asks for the passphrase and sends it with the path.
 
@@ -438,7 +445,7 @@ The handed-over browser test checks these through ids that already exist (`#chan
 
 - "Use the vault", item 5, from "**Open File**" on: "Opening or creating another vault asks for your passphrase again: the app keeps the key of the open vault, not the passphrase. **Open File** requires the native file chooser and asks for the passphrase of the chosen file. An edit affects the viewed vault. New entries go to the active vault."
 - "Storage, upgrades and recovery", first paragraph, the sentence about `.env`: "It holds `.env` (the vault format, the active path and the other registered vaults) and, by default, `passwords.vault`. A profile in the current format stores no verifier of the passphrase: opening the vault is the only check."
-- Upgrade steps: step 1 gains "You may keep your phrase if it already meets the rule above. A profile from 1.2.2 converts every registered vault together, each into its own new vault. Only a profile older than 1.2.1 is limited to its active file." after "enter the new phrase twice."; step 3's "Older apps cannot read the new format." stays.
+- Upgrade steps: step 1 gains "You may keep your phrase if it already meets the rule above. A profile from 1.2.2 converts every registered vault together, each into its own new vault. Only a profile older than 1.2.1 is limited to its active file. Every registered vault must be present: if one no longer exists, the upgrade stops and names it. Restore the file, or remove its path from the `OTHER_VAULTS` list in the settings, and start again." after "enter the new phrase twice."; step 3's "Older apps cannot read the new format." stays. Step 4 gains at its end: "A vault from before the upgrade opens only with the settings that were saved with it. Restore both, and the upgrade runs again."
 - The section "Rotate a master passphrase" is renamed "Change the master passphrase". Step 2's sentence about 1.2.1 becomes: "To reconnect a separate working file that was left on another phrase, select **Re-encrypt a separate vault that uses another phrase**, provide its previous phrase and your current one." Step 3 becomes: "Select **Change Passphrase** and answer whether someone else could know your current passphrase. If you answer yes, every listed vault also gets a new key. A change of passphrase alone does not retire the key: someone who knew the old passphrase and kept an older copy of a file can still read what is written to it later. Then choose **Review vaults**. Verify every path and count. Stop if a file is unlisted, a backup is listed, or a count differs. Confirm only once the inventory matches. Missing, unreadable, duplicate or changed files stop the operation. Registered paths must stay available. Restore missing files from a verified matching backup before retrying."
 - "Security boundaries", second and third bullets and the last one:
   - "Each `[VAULT4]` file holds a header, a slot and the encrypted entries. Argon2id (64 MiB, 3 passes) turns the passphrase into the key that opens the slot, the slot holds the random 256-bit vault key, and each save encrypts the entries with AES-256-GCM under a fresh key derived from the vault key. `design/vault4-format.md` describes the format exactly. The file limit is 16 MiB."
@@ -471,7 +478,7 @@ Run: `python tests/browser_smoke.py`
 Expected: `Browser smoke passed.`
 
 Run: `python -m unittest discover -s tests -v`
-Expected: 128 tests, OK.
+Expected: 132 tests, OK.
 
 - [ ] **Step 5: Run the packaged check where it can run**
 
