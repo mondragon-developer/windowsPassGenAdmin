@@ -269,9 +269,10 @@ def _usable(pin):
 
 def open_file(path, pin):
     """The key of any vault file, or None when the passphrase is refused."""
-    if not _usable(pin):
-        return None
     with transaction():
+        _read_env_file()  # refuse a newer profile and finish an interrupted change first
+        if not _usable(pin):
+            return None
         try:
             held, _ = vaults.unlock(path, pin)
         except vault4.PassphraseRefused:
@@ -354,7 +355,8 @@ def _review(values, current, action):
     for path in paths:
         data = vault.contents(path)
         if data is None:
-            raise VaultError("Original vault missing. Restore it before changing the passphrase.")
+            raise VaultError(f"Registered vault missing: {path}. Restore it, or remove its path from "
+                             "OTHER_VAULTS in the settings file, and try again.")
         if any(Path(path).samefile(seen) for seen, _, _ in reviewed):
             raise VaultError("Two vault paths refer to the same file.")
         if is_current and not data.startswith(vault4.PREFIX):
@@ -430,6 +432,7 @@ def _require_key(held):
 def read_passwords(file_path, held):
     _require_key(held)
     with transaction():
+        _read_env_file()
         return [json.dumps({name: entry[name] for name in vault4.entries.TEXT_FIELDS}, ensure_ascii=False)
                 for entry in vaults.read(file_path, held)]
 
@@ -437,6 +440,7 @@ def read_passwords(file_path, held):
 def save_password(site, username, password, file_path, held=None):
     _require_key(held)
     with transaction():
+        _read_env_file()
         vaults.update(file_path, held, lambda entries: [*entries, vault4.new_entry(site, username, password)])
     return True
 
@@ -455,6 +459,7 @@ def update_password(file_path, index, site, username, password, held):
         return [*entries[:index], entry, *entries[index + 1:]]
 
     with transaction():
+        _read_env_file()
         vaults.update(file_path, held, edit)
     return True
 
