@@ -131,6 +131,15 @@
         <input id="currentPinInput" class="pin-field" type="password" placeholder="Current passphrase or PIN" autocomplete="current-password">
         <input id="newPinInput" class="pin-field" type="password" placeholder="New passphrase (15–256)" autocomplete="new-password">
         <input id="repeatPinInput" class="pin-field" type="password" placeholder="Repeat new passphrase" autocomplete="new-password">
+        <fieldset id="suspectedChoice" style="border: 0; padding: 0; margin: 0 0 12px; text-align: left;">
+          <legend style="margin-bottom: 8px;">Could someone else know your current passphrase?</legend>
+          <label class="checkbox-label">
+            <input id="suspectedNo" type="radio" name="suspected" style="margin: 0;"> No. Change the passphrase only.
+          </label>
+          <label class="checkbox-label">
+            <input id="suspectedYes" type="radio" name="suspected" style="margin: 0;"> Yes, or I am not sure. Replace the vault key as well.
+          </label>
+        </fieldset>
         <ul id="vaultPlan" aria-live="polite"></ul>
         <button id="changePinSubmit" class="btn-primary">Review vaults</button>
         <button id="closePinModal" class="btn-secondary">Cancel</button>
@@ -145,7 +154,7 @@
 
         <div class="path-guide">
           <p><strong>Where should we save your passwords?</strong></p>
-          <p style="font-size: 12px; margin: 10px 0; opacity: 0.8;">Choose a .vault, .txt or .enc file in your home folder. Switching registers this vault for future passphrase changes. Only select working files, never your backup.</p>
+          <p style="font-size: 12px; margin: 10px 0; opacity: 0.8;">Choose a .vault, .txt or .enc file in your home folder. Switching registers this vault for future passphrase changes. Only select working files, never your backup. Opening or creating a vault needs your passphrase.</p>
         </div>
 
         <div class="path-input-section">
@@ -157,13 +166,14 @@
           <p style="font-size: 11px; margin-top: 8px; opacity: 0.7;">💡 Click Browse to select a folder, then change the filename if you want</p>
         </div>
 
+        <input id="pathCurrent" type="password" class="pin-field" placeholder="Current master passphrase" autocomplete="current-password" style="margin-bottom: 12px;">
+
         <label class="checkbox-label">
-          <input id="adoptVault" type="checkbox"> Re-encrypt a separate 1.2.1 vault with my current phrase
+          <input id="adoptVault" type="checkbox"> Re-encrypt a separate vault that uses another phrase
         </label>
         <div id="adoptFields" hidden>
           <p>This replaces the selected encrypted file. Make a secure backup first.</p>
           <input id="adoptPrevious" type="password" class="pin-field" placeholder="Separate vault’s previous phrase" autocomplete="off">
-          <input id="adoptCurrent" type="password" class="pin-field" placeholder="Confirm current master phrase" autocomplete="off">
         </div>
 
         <!-- Path validation info -->
@@ -243,6 +253,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=11"></script>
+  <script src="app.js?v=12"></script>
 </body>
 </html>
