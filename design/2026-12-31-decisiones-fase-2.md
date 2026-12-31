@@ -81,15 +81,15 @@ regla que salió de ahí, y que queda para las fases siguientes:
 - **Intentos de burlar cada comprobación.** A cada revisor se le pidió que
   lograra pasar algo indebido. Cada forma que encontró quedó como un caso de
   prueba. Además, cada script se debilitó a propósito de varias maneras para
-  confirmar que alguna prueba falla: unas cincuenta en total. Las 23 de la ronda final hacen fallar alguna
-  prueba, todas. De las anteriores, las pocas que ninguna prueba detecta están
-  en la sección 7 y las protege la huella.
+  confirmar que alguna prueba falla: unas cincuenta en total. Las 23 de la
+  ronda final hacen fallar alguna prueba, todas. De las anteriores, las pocas
+  que ninguna prueba detecta están en la sección 7 y las protege la huella.
 
 ### En GitHub, dentro de la solicitud de fusión 1
 
 `Checks` corrió 13 veces durante la fase, hasta el commit `b3324db`, todas en
-verde. Los dos commits que siguen, con unas frases corregidas y con estos
-documentos, disparan una pasada más, y su resultado queda en la solicitud de
+verde. Los commits que siguen, con unas frases corregidas y con estos
+documentos, disparan más pasadas, y su resultado queda en la solicitud de
 fusión. Las pasadas que mostraron algo por primera vez:
 
 | Commit | Qué se vio por primera vez |
@@ -241,8 +241,8 @@ ronda.
 - **R22. Las pruebas de esta fase no han corrido nunca en Windows.** `Checks`
   las corre en Linux. En Windows corren con `Build Windows EXE`, que se dispara
   al llegar un cambio a `master`. No se cambió ningún flujo. Se intentó una
-  pasada manual sobre la rama de trabajo y GitHub la rechazó, así que quedó
-  como el primer punto de la lista del dueño.
+  pasada manual sobre la rama de trabajo y GitHub la rechazó, así que quedó en
+  la lista del dueño, entre lo que va antes de fusionar.
 - **R23. La primera propuesta de Dependabot habría traído seis versiones
   mayores juntas,** de las que `Checks` puede probar dos. El grupo quedó
   limitado a las actualizaciones menores, y cada versión mayor llega sola.
@@ -266,7 +266,8 @@ ronda.
   - La prueba de la huella dejaba fuera cualquier cosa que terminara como una
     versión fijada, en cualquier línea. Ahora solo la versión de una línea
     `uses:`.
-  - La descarga del analizador se reintenta si la conexión falla.
+  - La descarga del analizador se reintenta tras una espera agotada o un error
+    pasajero del servidor.
   - `SECURITY.md` dice qué hacer cuando el botón de reporte no aparece.
   - El README decía «los dos archivos `.in`». Son cuatro.
 - **R26. La ronda se entregó como un solo commit,** con los dos archivos
@@ -470,7 +471,8 @@ opción está en el documento de ajustes, apartado 1. En resumen:
 - **La regla de las direcciones mira el camino al commit que se revisa,** no
   las ramas y etiquetas viejas que el dueño todavía tiene que borrar. Acepta
   `noreply@` de cualquier servidor, así que un dominio personal escrito así
-  pasaría. Y no mira direcciones escritas dentro de los archivos.
+  pasaría. Y no mira direcciones escritas dentro de los archivos ni dentro de
+  los mensajes de los commits.
 - **Un secreto que contenga una línea en blanco,** dentro de un mensaje muy
   largo, podría quedar partido en dos trozos y no verse. El analizador corta
   los textos largos en las líneas en blanco.
@@ -536,6 +538,9 @@ De las revisiones de cada tarea:
   entorno limpio, o las opciones `--force` y `-z`, no hace fallar ninguna
   prueba.
 - El análisis necesita git 2.31 o posterior.
+- Una carpeta `node_modules` subida al repositorio haría fallar la prueba de
+  las claves plantadas, que es lo correcto, pero con un mensaje que no explica
+  la causa.
 - En el script de la auditoría, quitar la línea que borra la respuesta anterior
   no hace fallar ninguna prueba. La protege la huella.
 - `SECURITY.md` dice que la versión 1.2.0 «no tiene estas protecciones». Es un
@@ -548,10 +553,11 @@ De la revisión final, además de lo que está en la sección 6:
 - La descarga del cliente de firma en el flujo de publicación sigue sin fijar.
   Es parte de reparar la publicación.
 
-Cerrados en la ronda final, y anotados aquí para que la lista esté completa: el
-texto en UTF-16, el mensaje de git que la traza ocultaba, la línea con sangría
-en la auditoría, la prueba que fallaba sin `.git`, la segunda lista sin
-preguntar y el aviso de vulnerabilidad repetido dos veces.
+Cerrados, y anotados aquí para que la lista esté completa. En la ronda final:
+el texto en UTF-16, el mensaje de git que la traza ocultaba, la línea con
+sangría en la auditoría, la prueba que fallaba sin `.git` y la segunda lista
+sin preguntar. Antes, en la tarea 4: el aviso de vulnerabilidad que salía
+repetido.
 
 ### Antes de publicar una versión
 

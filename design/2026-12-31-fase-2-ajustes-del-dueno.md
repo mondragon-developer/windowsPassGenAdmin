@@ -349,8 +349,8 @@ existen los que el flujo usa y renovar los que tengan más de un año.
 - **Un archivo que no sea texto** (una imagen nueva, un PDF) hace fallar
   `No secret in the history`, porque el analizador no puede leerlo. Se resuelve
   anotando su ruta en la lista `BINARY` de `tests/history_scan.py` y la huella
-  nueva del script en `tests/test_workflows.py`. Es a propósito: cada archivo
-  que el analizador no lee queda anotado.
+  nueva del script en `tests/test_workflows.py`. Es a propósito: un archivo
+  que no es texto tiene que quedar anotado.
 - **Una dirección de correo escrita dentro de un archivo, o en el mensaje de
   un commit,** no la detecta nadie. El análisis revisa la dirección de autor
   de cada commit y de cada etiqueta, no lo que dice el texto. Sigue siendo
