@@ -56,8 +56,12 @@ def _read_env_file():
         raise VaultError("Invalid configuration file.")
     if not ENV_FILE_PATH.exists():
         return {}
+    try:
+        text = ENV_FILE_PATH.read_text(encoding="utf-8-sig")  # an editor may add a byte-order mark
+    except UnicodeDecodeError:
+        raise VaultError("Invalid configuration. Check your backup.") from None
     values = {}
-    for line in ENV_FILE_PATH.read_text(encoding="utf-8").splitlines():
+    for line in text.splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         key, separator, value = line.partition("=")
@@ -94,6 +98,12 @@ def _read_env_file():
 
 def _is_current(values):
     return FORMAT_KEY in values
+
+
+def _predates_1_2_1(values):
+    """Whether an older profile holds a plain PIN or a verifier from before 1.2.1."""
+    return (LEGACY_PIN_KEY in values
+            or not values.get(PIN_VERIFIER_KEY, "").startswith(f"pbkdf2_sha256${vault.ITERATIONS}$"))
 
 
 def _drop_journal(values):
@@ -245,6 +255,14 @@ def strong_passphrase(pin):
             and len(set(pin.strip())) > 1 and pin.isprintable())
 
 
+def same_passphrase(first, second):
+    """Whether two typings are one passphrase to a vault. False when either is no passphrase at all."""
+    try:
+        return vault4.keys.normalize(first) == vault4.keys.normalize(second)
+    except VaultError:
+        return False
+
+
 def _require_strong(pin):
     if not strong_passphrase(pin):
         raise VaultError("Use a unique passphrase of 15–256 printable characters, not a repeated character.")
@@ -349,8 +367,9 @@ def _review(values, current, action):
     if not is_current and not verify_pin(current):
         raise VaultError("Incorrect current passphrase.")
     paths = _managed(values)
-    # Records without authentication are only read when upgrading a profile with a single file.
-    legacy = not is_current and len(paths) == 1
+    # Records without authentication are only read when upgrading a profile from before 1.2.1 with a
+    # single file. Later versions read their files strictly, and so does their upgrade.
+    legacy = not is_current and len(paths) == 1 and _predates_1_2_1(values)
     reviewed = []
     for path in paths:
         data = vault.contents(path)

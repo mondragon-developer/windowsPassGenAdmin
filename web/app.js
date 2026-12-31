@@ -286,6 +286,7 @@ async function ensureRevealed() {
 
 // Reset every sensitive view back to its hidden state.
 function hideSensitiveUI() {
+  closeEdit();
   pathShown = false;
   pathDisplay.textContent = '•••••••• (hidden)';
   togglePathBtn.textContent = '👁️ Show Location';
@@ -858,10 +859,9 @@ function showChange(upgrade) {
   if (upgrade) pinModal.classList.remove('active');
   // An upgrade makes new keys in any case, so there is nothing to ask.
   document.getElementById('suspectedChoice').hidden = upgrade;
-  document.getElementById('changeInfo').textContent = (upgrade
-    ? 'Upgrade required. Back up settings and every listed vault first. This converts older records, including any plaintext. '
-    : 'Check every listed file. Register other working vaults via Change Path first. Backups and unlisted files keep their previous phrase. ') +
-    'Use a unique new passphrase of 15–256 characters.';
+  document.getElementById('changeInfo').textContent = upgrade
+    ? 'Upgrade required. Back up settings and every listed vault first. This converts older records, including any plaintext. You may keep your passphrase if it already has 15–256 characters.'
+    : 'Check every listed file. Register other working vaults via Change Path first. Backups and unlisted files keep their previous phrase. Use a unique new passphrase of 15–256 characters.';
   document.getElementById('changePinError').textContent = '';
   changePinModal.classList.add('active');
   document.getElementById('currentPinInput').focus();
@@ -899,6 +899,11 @@ async function changePin() {
   }
   if (!upgrading && !suspected.checked && !document.getElementById('suspectedNo').checked) {
     error.textContent = 'Answer whether someone else could know your current passphrase.';
+    return;
+  }
+  if (!upgrading && suspected.checked
+      && newPin.value.normalize('NFKC') === currentPin.value.normalize('NFKC')) {
+    error.textContent = 'Choose a new passphrase. The current one may be known.';
     return;
   }
   const revision = changeRevision;
@@ -1042,6 +1047,7 @@ async function loadPasswords() {
 }
 
 function displayPasswords(entries) {
+  closeEdit();  // an open edit belongs to the list this one replaces
   const list = document.getElementById('passwordsList');
   list.replaceChildren();
   function add(parent, tag, className, text = '') {

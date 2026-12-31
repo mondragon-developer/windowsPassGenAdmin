@@ -429,6 +429,44 @@ class Storage(Profile):
         self.assertEqual(before, (self.config.read_bytes(), self.path.read_bytes(), self.second.read_bytes()))
         self.assertFalse(list(self.home.glob(".securepass-*")))
 
+    def test_a_profile_from_1_2_1_on_never_upgrades_records_without_authentication(self):
+        # 1.2.2 read the file of such a profile strictly, and so does its upgrade: someone who can write
+        # the file, and does not know the passphrase, must not get their records adopted.
+        self.vault3_profile([ITEM])
+        self.path.write_bytes(json.dumps(OTHER).encode() + b"\n")
+        before = self.config.read_bytes(), self.path.read_bytes()
+        for use in (lambda: store.change_plan(MASTER), lambda: store.change_pin(MASTER, NEXT)):
+            with self.assertRaisesRegex(store.VaultError, "Legacy"):
+                use()
+        self.assertEqual(before, (self.config.read_bytes(), self.path.read_bytes()))
+        self.assertFalse(list(self.home.glob(".securepass-*")))
+
+    def test_a_profile_from_before_1_2_1_upgrades_records_without_authentication(self):
+        # A plain PIN, or a verifier of that time, is what 1.2.2 itself upgraded from.
+        for settings in (dict(APP_PIN="1234"), dict(APP_PIN_HASH=verifier("1234", 200_000))):
+            store._write_env_file(dict(settings, PASSWORD_FILE_PATH=str(self.path)))
+            self.path.write_bytes(json.dumps(ITEM).encode() + b"\n")
+            self.assertEqual(store.change_plan("1234")[0]["count"], 1)
+            store.change_pin("1234", MASTER)
+            self.assert_current()
+            self.assertEqual(self.entries(), [ITEM])
+            self.config.unlink()
+
+    def test_settings_edited_by_hand_keep_their_first_key(self):
+        # A refusal may ask for an edit of this file, and an editor may put a byte-order mark in front.
+        self.vault3_profile([ITEM])
+        lines = self.config.read_bytes().splitlines(keepends=True)
+        marked = sorted(lines, key=lambda line: not line.startswith(b"APP_PIN_HASH="))
+        self.config.write_bytes(b"\xef\xbb\xbf" + b"".join(marked))
+        self.assertTrue(store.has_pin())
+        store.change_pin(MASTER, NEXT)
+        self.assert_current()
+        self.assertEqual(self.entries(NEXT), [ITEM])
+        # Saved in an encoding the app does not read, the file is refused as a whole.
+        self.config.write_bytes(b"".join(lines).decode().encode("utf-16"))
+        with self.assertRaisesRegex(store.VaultError, "Invalid configuration"):
+            store.has_pin()
+
     def test_a_current_profile_never_converts_a_file_of_another_format(self):
         store.set_pin(MASTER)
         store.save_password(**ITEM, file_path=self.path, held=store.unlock(MASTER))
@@ -916,6 +954,25 @@ class Web(Profile):
             self.assertNotEqual(new.header.key_id, old.header.key_id)
         self.assertEqual(self.call("save", ITEM, token).status_code, 401)
         self.assert_current(self.path, self.second)
+
+    def test_a_suspected_passphrase_cannot_be_kept(self):
+        token = self.setup_vault()
+        change = dict(current=MASTER, vaults=self.call("pin/plan", dict(current=MASTER), token).json["vaults"])
+        before = self.path.read_bytes()
+        # A new key protects nothing while the passphrase that may be known still opens the vault.
+        # Another typing of the same passphrase is the same passphrase to the vault.
+        for kept in (MASTER, MASTER.replace("p", "\uff50", 1)):
+            response = self.call("pin/change", dict(change, pin=kept, suspected=True), token)
+            self.assertEqual((response.status_code, response.json["error"]),
+                             (400, "Choose a new passphrase. The current one may be known."))
+        response = self.call("pin/change", dict(change, pin=None, suspected=True), token)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Use a unique passphrase", response.json["error"])
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(self.call("generate", {}, token).status_code, 200)
+        # Without suspicion nothing is being retired, so the passphrase may stay.
+        self.assertEqual(self.call("pin/change", dict(change, pin=MASTER, suspected=False), token).status_code, 200)
+        self.assertTrue(store.verify_pin(MASTER))
 
     def test_old_pin_only_allows_upgrade(self):
         self.old_profile("1234")

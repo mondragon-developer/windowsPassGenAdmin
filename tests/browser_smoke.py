@@ -98,10 +98,16 @@ def exercise(browser, url, home):
     expect(tab.locator("#suspectedNo")).not_to_be_checked()
     expect(tab.locator("#suspectedYes")).not_to_be_checked()
     assert tab.input_value("#currentPinInput") == ""
+    # Answering yes and keeping the passphrase would protect nothing, so the page stops before the review.
     tab.fill("#currentPinInput", MASTER)
+    tab.fill("#newPinInput", MASTER)
+    tab.fill("#repeatPinInput", MASTER)
+    tab.check("#suspectedYes")
+    tab.click("#changePinSubmit")
+    expect(tab.locator("#changePinError")).to_contain_text("Choose a new passphrase")
+    expect(tab.locator("#vaultPlan li")).to_have_count(0)
     tab.fill("#newPinInput", NEXT)
     tab.fill("#repeatPinInput", NEXT)
-    tab.check("#suspectedYes")
     tab.click("#changePinSubmit")
     expect(tab.locator("#vaultPlan li")).to_have_count(1)
     with tab.expect_request("**/api/pin/change") as change:
@@ -118,6 +124,26 @@ def exercise(browser, url, home):
     tab.click("#confirmPinSubmit")
     expect(tab.locator(".edit-btn")).to_be_visible()
     assert tab.locator(".password-value").last.text_content() == ' <sample "secret"> '
+    # An edit belongs to the list it was opened from. The native chooser leaves the page usable, so an
+    # edit can be started while it is open. When the chosen file then opens, that edit is closed, or it
+    # would be saved into the other file. The chooser's answer and the server's are supplied here.
+    chosen = []
+    tab.route("**/api/file/browse", lambda route: chosen.append(route))
+    tab.route("**/api/file/read", lambda route: route.fulfill(json={
+        "ok": True, "path": str(home / "other.vault"), "count": 1,
+        "entries": ['{"site": "other.invalid", "username": "example", "password": "shown"}']}))
+    tab.click("#openFileBtn")
+    tab.click(".edit-btn")
+    expect(tab.locator("#editEntryModal")).to_be_visible()
+    while not chosen:
+        tab.wait_for_timeout(50)
+    chosen.pop().fulfill(json={"ok": True, "path": str(home / "other.vault")})
+    tab.fill("#confirmPinInput", "phrase of the other file")
+    tab.click("#confirmPinSubmit")
+    expect(tab.locator(".password-site").last).to_have_text("other.invalid")
+    expect(tab.locator("#editEntryModal")).to_be_hidden()
+    tab.unroute("**/api/file/browse")
+    tab.unroute("**/api/file/read")
     # Another vault takes the passphrase again: the server keeps the key of the open one, nothing else.
     second = home / "second.vault"
     tab.click("#changePath")
@@ -173,9 +199,17 @@ def exercise(browser, url, home):
     expect(tab.locator("#openedFilePath")).to_be_visible()
     # Choosing another file moves the server to it at once. The file in view can no longer be edited,
     # so it leaves the screen whether or not the other one opens. Here its passphrase is never given.
+    # An edit of the file in view, started while the chooser was open, leaves with it.
     tab.unroute("**/api/file/browse")
-    tab.route("**/api/file/browse", lambda route: route.fulfill(json={"ok": True, "path": str(home / "other.vault")}))
+    tab.route("**/api/file/browse", lambda route: chosen.append(route))
     tab.click("#openFileBtn")
+    tab.click(".edit-btn")
+    expect(tab.locator("#editEntryModal")).to_be_visible()
+    while not chosen:
+        tab.wait_for_timeout(50)
+    chosen.pop().fulfill(json={"ok": True, "path": str(home / "other.vault")})
+    expect(tab.locator("#confirmPinModal")).to_be_visible()
+    expect(tab.locator("#editEntryModal")).to_be_hidden()
     tab.click("#confirmPinCancel")
     expect(tab.locator("#confirmPinModal")).to_be_hidden()
     expect(tab.locator(".edit-btn")).to_have_count(0)
