@@ -882,13 +882,40 @@ class Web(Profile):
         second = self.call("pin/verify", {"pin": MASTER}).json["token"]
         self.assertEqual(self.call("pin/change", dict(current="wrong", pin=NEXT), first).status_code, 403)
         plan = self.call("pin/plan", dict(current=MASTER), first).json["vaults"]
-        self.assertEqual(self.call("pin/change", dict(current=MASTER, pin=NEXT, vaults=plan), first).status_code, 200)
+        change = dict(current=MASTER, pin=NEXT, vaults=plan)
+        # Whether someone else may know the passphrase decides what is replaced, so it has to be answered.
+        for answer in ({}, dict(suspected="no"), dict(suspected=None), dict(suspected=0)):
+            self.assertEqual(self.call("pin/change", dict(change, **answer), first).status_code, 400)
+        self.assertTrue(store.verify_pin(MASTER))
+        before = self.opened()
+        self.assertEqual(self.call("pin/change", dict(change, suspected=False), first).status_code, 200)
         for token in (first, second):
             self.assertEqual(self.call("save", ITEM, token).status_code, 401)
         self.assertFalse(store.verify_pin(MASTER))
         with self.assertRaises(store.VaultError):
             self.entries()
         self.assertEqual(self.entries(NEXT)[0]["password"], "changed")
+        after = self.opened(NEXT)
+        self.assertEqual((after.master_key, after.header.key_id, after.header.epoch),
+                         (before.master_key, before.header.key_id, 1))
+
+    def test_a_suspected_passphrase_replaces_the_key_of_every_vault(self):
+        token = self.setup_vault()
+        self.call("save", ITEM, token)
+        self.call("pin/confirm", {"pin": MASTER}, token)
+        self.assertEqual(self.call("path", dict(path=str(self.second), current=MASTER), token).status_code, 200)
+        self.call("save", OTHER, token)
+        before = {path: self.opened(MASTER, path) for path in (self.path, self.second)}
+        change = dict(current=MASTER, pin=NEXT)
+        plan = self.call("pin/plan", change, token).json["vaults"]
+        self.assertEqual(self.call("pin/change", dict(change, vaults=plan, suspected=True), token).status_code, 200)
+        for path, old in before.items():
+            new = self.opened(NEXT, path)
+            self.assertEqual((new.entries, new.header.vault_id, new.header.epoch), (old.entries, old.header.vault_id, 2))
+            self.assertNotEqual(new.master_key, old.master_key)
+            self.assertNotEqual(new.header.key_id, old.header.key_id)
+        self.assertEqual(self.call("save", ITEM, token).status_code, 401)
+        self.assert_current(self.path, self.second)
 
     def test_old_pin_only_allows_upgrade(self):
         self.old_profile("1234")
@@ -908,13 +935,113 @@ class Web(Profile):
         self.call("pin/confirm", {"pin": MASTER}, token)
         for path in (str(self.home.parent / "outside.vault"), str(self.config), "relative.txt",
                      str(self.path) + "\nNEW=1", str(self.home / "program.py")):
-            self.assertEqual(self.call("path", {"path": path}, token).status_code, 400)
+            self.assertEqual(self.call("path", {"path": path, "current": MASTER}, token).status_code, 400)
         target = self.home / "private" / "other.vault"
-        payload = dict(path=str(target), create_dirs=True)
+        payload = dict(path=str(target), create_dirs=True, current=MASTER)
         self.assertEqual(self.call("path", payload, token).status_code, 200)
         self.assertEqual(self.call("save", ITEM, token).status_code, 200)
         self.assertEqual(self.entries(MASTER, target), [ITEM])
         self.assert_current(self.path, target)
+
+    def test_a_session_holds_keys_and_never_the_passphrase(self):
+        first = self.setup_vault()
+        second = self.call("pin/verify", {"pin": MASTER}).json["token"]
+        self.call("pin/confirm", {"pin": MASTER, "edit": True}, first)
+        opened = [web.sessions.access(token, store.profile_id()) for token in (first, second)]
+        for session in opened:
+            self.assertFalse(hasattr(session, "secret"))
+            self.assertEqual(list(session.held), [str(self.path)])
+            key = session.held[str(self.path)]
+            self.assertIsInstance(key, vaults.Held)
+            self.assertEqual(key.master_key, self.opened().master_key)
+            for text in (repr(session), repr(key), repr(vars(session))):
+                self.assertNotIn(MASTER, text)
+                self.assertNotIn(key.master_key.hex(), text)
+                self.assertNotIn(str(key.master_key), text)
+        # Each tab follows the file on its own.
+        self.assertIsNot(opened[0].held[str(self.path)], opened[1].held[str(self.path)])
+        self.assertEqual(self.call("save", ITEM, first).status_code, 200)
+        self.assertEqual(self.call("save", OTHER, second).status_code, 200)
+        self.assertEqual(self.entries(), [ITEM, OTHER])
+
+    def test_an_older_copy_put_back_locks_the_session_until_the_passphrase_is_given(self):
+        token = self.setup_vault()
+        older = self.path.read_bytes()
+        self.assertEqual(self.call("save", ITEM, token).status_code, 200)
+        self.path.write_bytes(older)
+        response = self.call("save", OTHER, token)
+        self.assertEqual((response.status_code, response.json["error"]), (401, "Session locked. Unlock again."))
+        self.assertEqual(self.path.read_bytes(), older)
+        self.assertEqual(self.call("generate", {}, token).status_code, 401)  # the session is gone, not refused once
+        token = self.call("pin/verify", {"pin": MASTER}).json["token"]
+        self.assertEqual(self.call("save", OTHER, token).status_code, 200)
+        self.assertEqual(self.entries(), [OTHER])
+
+    def test_a_path_change_needs_the_passphrase_and_moves_the_session(self):
+        token = self.setup_vault()
+        self.call("pin/confirm", {"pin": MASTER}, token)
+        target = self.home / "other.vault"
+        for body in (dict(path=str(target)), dict(path=str(target), current=NEXT)):
+            self.assertEqual(self.call("path", body, token).status_code, 403)
+        self.assertFalse(target.exists())
+        self.assertEqual(Path(self.call("path", token=token).json["path"]), self.path)
+        self.assertEqual(self.call("path", dict(path=str(target), current=MASTER), token).status_code, 200)
+        session = web.sessions.access(token, store.profile_id())
+        self.assertEqual(list(session.held), [str(target)])
+        self.assertEqual(self.call("save", ITEM, token).status_code, 200)
+        self.assertEqual((self.entries(), self.entries(MASTER, target)), ([], [ITEM]))
+        self.assertEqual(self.call("passwords", token=token).json["count"], 1)
+
+    def test_open_file_asks_for_the_passphrase_of_that_file(self):
+        token = self.setup_vault()
+        self.call("save", ITEM, token)
+        other = self.home / "detached.vault"
+        other.write_bytes(vaults.fresh([OTHER], NEXT))
+        self.call("pin/confirm", {"pin": MASTER}, token)
+        session = web.sessions.access(token, store.profile_id())
+        read = dict(path=str(other))
+        self.assertEqual(self.call("file/read", dict(read, pin=NEXT), token).status_code, 403)  # not chosen yet
+        session.selected_file = str(other)  # what the native file chooser records
+        for body in (read, dict(read, pin=MASTER), dict(read, pin=7)):
+            self.assertEqual(self.call("file/read", body, token).status_code, 403)
+        self.assertEqual(list(session.held), [str(self.path)])
+        response = self.call("file/read", dict(read, pin=NEXT), token)
+        self.assertEqual((response.status_code, [json.loads(e) for e in response.json["entries"]]), (200, [OTHER]))
+        # An edit goes to the viewed vault, with the key that opened it.
+        self.call("pin/confirm", {"pin": MASTER, "edit": True}, token)
+        edit = dict(OTHER, index=0, path=str(other), password="changed")
+        self.assertEqual(self.call("passwords/update", edit, token).status_code, 200)
+        self.assertEqual(self.entries(NEXT, other), [dict(OTHER, password="changed")])
+        self.assertEqual(self.entries(), [ITEM])
+        # Hiding forgets the viewed file and its key. The active vault stays unlocked.
+        self.assertEqual(self.call("pin/hide", {}, token).status_code, 200)
+        self.assertEqual(list(session.held), [str(self.path)])
+        self.assertEqual(self.call("save", OTHER, token).status_code, 200)
+        # A file in an older format is named as such, and counts as no attempt.
+        session.revealed, session.selected_file = True, str(other)
+        other.write_bytes(vault3([OTHER], NEXT))
+        response = self.call("file/read", dict(read, pin=NEXT), token)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Older vault format", response.json["error"])
+
+    def test_wrong_passphrases_for_a_file_or_a_path_count_as_attempts(self):
+        token = self.setup_vault()
+        self.call("pin/confirm", {"pin": MASTER}, token)
+        other = self.home / "detached.vault"
+        other.write_bytes(vaults.fresh([OTHER], NEXT))
+        web.sessions.access(token, store.profile_id()).selected_file = str(other)
+        with patch.object(sessions, "monotonic", return_value=10) as now:
+            for _ in range(3):
+                self.assertEqual(self.call("file/read", dict(path=str(other), pin=MASTER), token).status_code, 403)
+            for _ in range(2):
+                self.assertEqual(self.call("path", dict(path=str(self.second), current=NEXT), token).status_code, 403)
+            for path, body in (("file/read", dict(path=str(other), pin=NEXT)),
+                               ("path", dict(path=str(self.second), current=MASTER)),
+                               ("pin/verify", dict(pin=MASTER))):
+                self.assertEqual(self.call(path, body, token).status_code, 429)
+            self.assertFalse(self.second.exists())
+            now.return_value += 61
+            self.assertEqual(self.call("pin/verify", dict(pin=MASTER)).status_code, 200)
 
     def test_do_not_overwrite_another_edit(self):
         token = self.setup_vault()
@@ -980,6 +1107,7 @@ class Web(Profile):
         before = self.opened(NEXT, third)
         self.call("pin/confirm", {"pin": MASTER}, token)
         self.assertEqual(self.call("path", dict(path=str(third), current=MASTER), token).status_code, 400)
+        self.assertEqual(Path(store.get_password_file_path()), other)
         args = dict(path=str(third), previous=NEXT, current=MASTER)
         self.assertEqual(self.call("path", args, token).status_code, 200)
         after = self.opened(MASTER, third)

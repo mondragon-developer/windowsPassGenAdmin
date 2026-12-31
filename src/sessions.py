@@ -14,7 +14,7 @@ MAX_FAILURES = 5
 
 @dataclass(repr=False)
 class Session:
-    secret: str
+    held: dict  # vault path to vaults.Held, never a passphrase
     profile: tuple
     started: float
     last_activity: float
@@ -34,13 +34,13 @@ class SessionStore:
         self._timer = None
         self._failures = deque()
 
-    def issue(self, secret, profile):
+    def issue(self, held, profile):
         with self._lock:
             now = monotonic()
             if len(self._sessions) >= MAX_SESSIONS:
                 self._sessions.pop(next(iter(self._sessions)))
             token = secrets.token_urlsafe(32)
-            self._sessions[token] = Session(secret, profile, now, now)
+            self._sessions[token] = Session(held, profile, now, now)
             if self._timer is None:
                 self._schedule(IDLE)
             return token

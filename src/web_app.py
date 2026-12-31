@@ -114,17 +114,28 @@ def status():
     return jsonify(has_pin=store.has_pin())
 
 
-def unlock(pin):
+def start_session(key):
     sessions.revoke(g.token)
-    return jsonify(ok=True, token=sessions.issue(pin, store.profile_id()))
+    held = {store.get_password_file_path(): key}
+    return jsonify(ok=True, token=sessions.issue(held, store.profile_id()))
+
+
+def throttled():
+    if sessions.throttled():
+        return error("Too many attempts. Wait one minute.", 429)
+
+
+def refused():
+    sessions.failed()
+    return error("Incorrect passphrase.", 403)
 
 
 def authenticate(pin):
-    if sessions.throttled():
-        return error("Too many attempts. Wait one minute.", 429)
+    failure = throttled()
+    if failure:
+        return failure
     if not store.verify_pin(pin):
-        sessions.failed()
-        return error("Incorrect passphrase.", 403)
+        return refused()
 
 
 @app.post("/api/pin/set")
@@ -138,21 +149,24 @@ def setup():
             return error("Use the window opened by SecurePass to set up your vault.", 403)
         pin = g.body.get("pin")
         store.set_pin(pin)
-        if store.requires_upgrade(pin):  # an older vault was found without its settings
+        key = store.unlock(pin)
+        if key is None:  # an older vault was found without its settings
             return jsonify(ok=False, upgrade=True), 403
-        return unlock(pin)
+        return start_session(key)
 
 
 @app.post("/api/pin/verify")
 def verify():
     with store.transaction():
-        pin = g.body.get("pin")
-        failure = authenticate(pin)
+        failure = throttled()
         if failure:
             return failure
+        pin = g.body.get("pin")
         if store.requires_upgrade(pin):
-            return jsonify(ok=False, upgrade=True), 403
-        return unlock(pin)
+            return authenticate(pin) or (jsonify(ok=False, upgrade=True), 403)
+        # Unlocking is the check, so the passphrase is derived only once.
+        key = store.unlock(pin)
+        return refused() if key is None else start_session(key)
 
 
 @app.post("/api/pin/confirm")
@@ -176,7 +190,8 @@ def change():
         if failure:
             return failure
         # Older short PINs may only be used to migrate the active vault.
-        if store.requires_upgrade(current):
+        upgrade = store.requires_upgrade(current)
+        if upgrade:
             if g.body.get("upgrade") is not True:
                 return error("Confirm migration before continuing.", 403)
         elif not sessions.access(g.token, store.profile_id()):
@@ -185,8 +200,11 @@ def change():
             return jsonify(ok=True, vaults=store.change_plan(current))
         if not isinstance(g.body.get("vaults"), list):
             return error("Review the vaults and entry counts before confirming.")
+        suspected = g.body.get("suspected")
+        if not upgrade and not isinstance(suspected, bool):
+            return error("Answer whether someone else may know your current passphrase.")
         try:
-            store.change_pin(current, g.body.get("pin"), expected=g.body["vaults"])
+            store.change_pin(current, g.body.get("pin"), expected=g.body["vaults"], rotate=suspected is True)
         except OSError:
             sessions.clear()
             raise
@@ -201,6 +219,8 @@ def hide():
     g.session.edit_until = 0
     g.session.selected_file = None
     g.session.viewed = None
+    active = store.get_password_file_path()
+    g.session.held = {path: key for path, key in g.session.held.items() if path == active}
     return jsonify(ok=True)
 
 
@@ -245,8 +265,8 @@ def entry_fields(*, editing=False):
 
 
 def held(path):
-    """The key of a vault file. Until sessions keep keys themselves, the passphrase opens the file again."""
-    key = store.open_file(path, g.session.secret)
+    """The key this session holds for a vault file."""
+    key = g.session.held.get(path)
     if key is None:
         raise vaults.Locked("Session locked. Unlock again.")
     return key
@@ -301,18 +321,19 @@ def update():
 @protected(reveal=True)
 def path():
     if request.method == "POST":
+        current = g.body.get("current")
+        failure = authenticate(current)
+        if failure:
+            return failure
         previous = g.body.get("previous")
-        if previous is not None:
-            failure = authenticate(g.body.get("current"))
-            if failure:
-                return failure
         try:
             store.set_password_file_path(g.body.get("path"), create_dirs=g.body.get("create_dirs") is True,
-                                         pin=g.session.secret, previous=previous)
+                                         pin=current, previous=previous)
         except store.VaultError:
             if previous is not None:
                 sessions.failed()
             raise
+        g.session.held = {store.get_password_file_path(): store.unlock(current)}
         g.session.profile = store.profile_id()
     return jsonify(ok=True, path=store.get_password_file_path())
 
@@ -368,7 +389,15 @@ def browse():
 @app.post("/api/file/read")
 @protected(reveal=True)
 def read_file():
-    return listing(selected_file())
+    path = selected_file()
+    failure = throttled()
+    if failure:
+        return failure
+    key = store.open_file(path, g.body.get("pin"))
+    if key is None:
+        return refused()
+    g.session.held[path] = key
+    return listing(path)
 
 
 def local_server():
