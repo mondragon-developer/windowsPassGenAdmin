@@ -513,7 +513,7 @@ The configuration below takes out exactly those. With it, the scan of every comm
 - A comment with its "allow" marker makes it skip a line, and a `.gitleaksignore` file makes it skip any finding listed there. Neither says why.
 - A leak and a failure of its own both end with status 1, unless another status is asked for leaks.
 
-So the job does not take the scanner's word. It runs `tests/history_scan.py`, which asks for status 42 on leaks, has the marker ignored, has git show what merges add and show every file as text, refuses a `.gitleaksignore` and a shallow checkout, and counts a run only when it shows what it must. Before the real history, the scanner is given a throwaway repository with a block shaped like a private key in every directory this repository has, and one more that only a merge commit adds, on a line with the marker, all of them in files that a `.gitattributes` tells git not to show. It has to report every one. That proves, on every run, that the binary works, that the configuration exempts no directory, that merges are read, that hidden files are read and that the marker is ignored. The block is random hexadecimal digits in the armour of a key; no key is made, and hexadecimal digits cannot spell `false`, which the default rules take for a placeholder and pass over. Git runs without the settings of the machine it is on, so that a developer's colours, hooks or ignored files change nothing.
+So the job does not take the scanner's word. It runs `tests/history_scan.py`, which asks for status 42 on leaks, has the marker ignored, has git show what merges add and show every file as text, refuses a `.gitleaksignore` and a shallow checkout, and counts a run only when it shows what it must. Before the real history, the scanner is given a throwaway repository with a block shaped like a private key in every directory this repository has, and one more that only a merge commit adds, on a line with the marker, all of them in files that a `.gitattributes` tells git not to show. It has to report every one. That proves, on every run, that the binary works, that the configuration exempts no directory, that merges are read, that hidden files are read and that the marker is ignored. The block is random hexadecimal digits in the armour of a key; no key is made, and hexadecimal digits cannot spell `false`, which the default rules take for a placeholder and pass over. Git runs without the settings of the machine it is on, so that a developer's colours, hooks or ignored files change nothing, and without the variables by which a hook points git at a repository of its own, so that the throwaway commits can land nowhere else.
 
 The release and the digest below were read from the project's release page on 2026-12-31: `gitleaks_8.30.1_linux_x64.tar.gz`, SHA-256 `551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb`. From 8.19 on the command is `gitleaks git`; from 8.25 on a global allowlist is written `[[allowlists]]`.
 
@@ -525,6 +525,7 @@ The release and the digest below were read from the project's release page on 20
 """`history_scan.py`: a run of the scanner counts only when it shows what it must."""
 import contextlib
 import io
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -533,7 +534,7 @@ import unittest
 from unittest import mock
 
 import history_scan
-from history_scan import LEAKS, git, main, trouble
+from history_scan import LEAKS, git, main, plain, plant, trouble
 
 CLEAN = "3:42PM INF 148 commits scanned.\n3:42PM INF scanned ~2546755 bytes (2.55 MB) in 781ms\n3:42PM INF no leaks found\n"
 KEY = dict(RuleID="private-key", StartLine=1, Commit="0123456789abcdef0123", Secret="REDACTED")
@@ -603,6 +604,8 @@ import json, os, pathlib, sys
 asked = {"--ignore-gitleaks-allow", "--exit-code=42", "--redact", "--log-opts=--all --diff-merges=first-parent --text"}
 if not asked <= set(sys.argv):
     sys.exit("the scanner was not asked for " + ", ".join(sorted(asked - set(sys.argv))))
+if "--config" not in sys.argv or pathlib.Path(sys.argv[sys.argv.index("--config") + 1]).name != ".gitleaks.toml":
+    sys.exit("the scanner was not given the configuration of the repository")
 how = os.environ["STAND_IN"]
 keys = [] if how == "blind" else sorted(path.as_posix() for path in pathlib.Path(".").rglob("*.pem"))
 found = [dict(File=name, RuleID="private-key", StartLine=1, Commit="0" * 40) for name in keys]
@@ -613,6 +616,17 @@ pathlib.Path(report).write_text(json.dumps(found), encoding="utf-8")
 print("1:00PM INF 2 commits scanned.")
 sys.exit(42 if found else 0)
 '''
+
+
+class Plain(unittest.TestCase):
+    """Git runs as it comes, whatever the machine or a hook around the script has set."""
+
+    def test_nothing_of_the_machine_or_of_a_hook_reaches_git(self):
+        given = {"PATH": "/usr/bin", "HOME": "/home/someone", "GIT_DIR": "/work/.git", "GIT_INDEX_FILE": "/work/.git/index.lock", "GIT_TRACE": "1"}
+        self.assertEqual(plain(given), {
+            "PATH": "/usr/bin", "HOME": "/home/someone", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_COUNT": "2",
+            "GIT_CONFIG_KEY_0": "core.excludesFile", "GIT_CONFIG_VALUE_0": os.devnull,
+            "GIT_CONFIG_KEY_1": "core.attributesFile", "GIT_CONFIG_VALUE_1": os.devnull})
 
 
 @unittest.skipUnless(shutil.which("git"), "makes throwaway repositories with git")
@@ -639,6 +653,14 @@ class Run(unittest.TestCase):
         with mock.patch.dict(history_scan.PLAIN, STAND_IN=how), contextlib.redirect_stdout(io.StringIO()) as said:
             status = main([sys.executable, str(self.stand_in)], repository or self.repository)
         return status, said.getvalue()
+
+    def test_the_proof_repository_holds_every_trap(self):
+        planted = self.scratch / "planted"
+        planted.mkdir()
+        self.assertEqual(plant(planted, self.repository), ["throwaway.pem", "src/throwaway.pem", "merged.pem"])
+        self.assertEqual((planted / ".gitattributes").read_text(encoding="utf-8"), "* -diff\n")
+        self.assertTrue((planted / "merged.pem").read_text(encoding="utf-8").splitlines()[0].endswith(" # gitleaks:allow"))
+        self.assertEqual(git(planted, "log", "--merges", "--diff-merges=first-parent", "--name-only", "--format="), "merged.pem")
 
     def test_a_scanner_that_reports_the_planted_keys_and_nothing_else_passes(self):
         status, said = self.run_with("honest")
@@ -708,8 +730,18 @@ ROOT = Path(__file__).resolve().parents[1]
 LEAKS = 42  # the status asked of the scanner for "leaks found", so that no failure of its own passes for one
 OPTIONS = ["--no-banner", "--no-color", "--redact", "--ignore-gitleaks-allow", f"--exit-code={LEAKS}",
            "--log-opts=--all --diff-merges=first-parent --text", "--report-format=json"]
-# Git as it comes, whatever this machine's own settings say about colours, hooks or files to leave out.
-PLAIN = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
+
+def plain(environment):
+    """The environment for git as it comes: none of this machine's settings, and none of the variables by which
+    a hook or a caller points git at a repository of its own, which the throwaway commits would otherwise land in."""
+    kept = {name: value for name, value in environment.items() if not name.startswith("GIT_")}
+    return dict(kept, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_COUNT="2",
+                GIT_CONFIG_KEY_0="core.excludesFile", GIT_CONFIG_VALUE_0=os.devnull,
+                GIT_CONFIG_KEY_1="core.attributesFile", GIT_CONFIG_VALUE_1=os.devnull)
+
+
+PLAIN = plain(os.environ)
 
 
 def git(folder, *words):
@@ -724,7 +756,8 @@ def key_shaped(first_line_ends=""):
 
 def plant(folder, root):
     """Makes the throwaway repository in `folder` and returns the files the scanner has to report in it."""
-    places = ["throwaway.pem"] + [f"{name}/throwaway.pem" for name in git(root, "ls-tree", "-r", "-d", "--name-only", "HEAD").splitlines()]
+    folders = git(root, "ls-tree", "-r", "-d", "--name-only", "-z", "HEAD").split("\0")
+    places = ["throwaway.pem"] + [f"{name}/throwaway.pem" for name in folders if name]
     git(folder, "init", "--quiet")
     git(folder, "config", "user.name", "check")
     git(folder, "config", "user.email", "check@example.invalid")
@@ -732,14 +765,14 @@ def plant(folder, root):
     for place in places:
         (folder / place).parent.mkdir(parents=True, exist_ok=True)
         (folder / place).write_text(key_shaped(), encoding="utf-8")
-    git(folder, "add", "--all")
+    git(folder, "add", "--all", "--force")
     git(folder, "commit", "--quiet", "--message", "Random digits shaped like a key, in every directory")
     git(folder, "checkout", "--quiet", "-b", "side")
     git(folder, "commit", "--quiet", "--allow-empty", "--message", "A side branch")
     git(folder, "checkout", "--quiet", "-")
     git(folder, "merge", "--quiet", "--no-ff", "--no-commit", "side")
     (folder / "merged.pem").write_text(key_shaped(" # gitleaks:allow"), encoding="utf-8")
-    git(folder, "add", "--all")
+    git(folder, "add", "--all", "--force")
     git(folder, "commit", "--quiet", "--message", "The same, added by a merge commit alone, on a line that asks to be ignored")
     return places + ["merged.pem"]
 
@@ -808,7 +841,7 @@ The armour of the planted block is put together at run time on purpose: written 
 - [ ] **Step 4: Run the tests to see them pass**
 
 Run: `python -m unittest discover -s tests -p "test_history_scan.py" -v`
-Expected: 10 tests, OK. The five of the class `Run` drive the whole script with a small program that stands in for the scanner, on throwaway repositories made with git.
+Expected: 12 tests, OK. The six of the class `Run` make throwaway repositories with git, and five of them drive the whole script with a small program that stands in for the scanner.
 
 - [ ] **Step 5: Write the configuration**
 
@@ -878,7 +911,7 @@ and in `Workflows`, `CHECKS`, the comment above it and the test under it are rep
     AGREED = {
         ".github/workflows/ci.yml": "038efa30cd30afb06534105b62317e87de3c8aabffbcdea79e0f55487ccd0384",
         ".gitleaks.toml": "a04384819951305ac932bd0064da731acf23f7569d49cbebcc3efc91f5d609dc",
-        "tests/history_scan.py": "31f0d6ebf35c615a1b0fd8677773a91d83a1087fd12812efcf2c8fb557bbd6ec",
+        "tests/history_scan.py": "4d99b6af61208a4da74186b10cd4b0e935e104a2aa2797a45000cfcd1d1f41ac",
     }
 
     def test_the_checks_change_only_on_purpose(self):
@@ -915,7 +948,7 @@ Run: `python -m unittest discover -s tests -p "test_workflows.py" -v`
 Expected: 4 tests, OK.
 
 Run: `python -W error -m unittest discover -s tests -v`
-Expected: 151 tests, OK.
+Expected: 153 tests, OK.
 
 - [ ] **Step 9: Commit**
 
@@ -939,6 +972,8 @@ Amend the configuration and its digest in `AGREED`, commit ("Allow the scanner t
 **Amended after the task review.** The job first given here called the scanner three times from the workflow: once on a throwaway repository with a real key made by `openssl`, where any failing status counted as "reported", and once on the history, where status 0 counted as "clean". Its first run on GitHub passed, and proved the pinned binary and its digest. The review then showed what that job would not have noticed: a scan that read nothing ends in success, any failure of the scanner looked like a report of the planted key, what a merge commit adds was never read, and the entry for `SERVER_AUTH_KAT` took that name out in every file, `src/` included. It also named two quiet ways of exempting a line, and that nothing watched the configuration. All of it is corrected above: the logic moved from the workflow into a script with tests, the planted repository now proves each of those points on every run, the entry is tied to its two files, and the configuration is under the same tripwire as the workflow. One thing was considered and left out: comparing the number of commits the scanner says it read with the number git holds. The scanner counts only commits that change the text of a file, so the two numbers differ for honest reasons, and a check that fails on an honest commit gets switched off.
 
 **Amended again after its re-review.** The re-review confirmed all of that and found one more blind spot of the same kind: a `.gitattributes` line that marks files as binary hides them from the scan, in past commits too, and the run stayed green. Git is now told to show every file as text, and the planted files sit behind such a line, so every run proves it. Three smaller things were corrected with it. The planted block was random base64, which in about one run in a thousand spelled `false` and was passed over by the default rules, a false alarm; it is hexadecimal now. The script inherited the git settings of the machine, so a developer's global ignore file, hooks or colours made it fail with nothing wrong. And the tests covered the judgement of one run but not the script around it: a script that always ended in success passed them. `main` now takes the scanner as a command, the tests run the whole script against a stand-in, and the script itself is under the tripwire.
+
+**And once more, after the second re-review.** Run from inside a git hook, or with `GIT_DIR` set, the script made its throwaway commits in the developer's own repository: git's variables were inherited, and they outrank the folder git is told to work in. And the default ignore file of a machine, which is read whatever the configuration says, still kept the planted files from being committed, so the script failed with nothing wrong. Every variable that starts with `GIT_` is now dropped, the default ignore and attribute files are pointed at nothing, and the planted files are added by force. Directory names are read with `-z`, so that a name with other letters is planted where it really is. Three more tests pin this: what git is given as its environment, the traps the proof repository holds, and the configuration the scanner is handed. One thing is given up for it: a checkout that git accepts only because of a `safe.directory` setting of the machine is refused at the script's first git command. The checkout of the job is not such a one.
 
 What stays, and is not the scan's to solve: a git process that is killed without a word half way through would leave a shorter history unnoticed; the default rules leave some kinds of file out (lock files, images, documents, the scanner's own configuration); and text that git takes for binary, such as UTF-16, matches nothing. The scan reads every commit, not every byte.
 
@@ -1043,7 +1078,7 @@ In "Browser and build checks", the last paragraph ends with "Review dependency c
 - [ ] **Step 6: Run the suite**
 
 Run: `python -W error -m unittest discover -s tests -v`
-Expected: 151 tests, OK.
+Expected: 153 tests, OK.
 
 - [ ] **Step 7: Commit**
 
@@ -1124,7 +1159,7 @@ At the end of "Security boundaries", add a line of its own: "How to report a vul
 - [ ] **Step 3: Run the suite**
 
 Run: `python -W error -m unittest discover -s tests -v`
-Expected: 151 tests, OK.
+Expected: 153 tests, OK.
 
 - [ ] **Step 4: Commit**
 
