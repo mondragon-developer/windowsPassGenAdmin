@@ -1461,9 +1461,11 @@ Please do not open a public issue for something that could put a vault at risk. 
 
 ## Supported versions
 
-Only the latest release and the `master` branch receive fixes.
+Fixes are made on the `master` branch and ship with the next release. Releases already published are not patched: the answer to a problem in one is the next release.
 
 ## What SecurePass protects, and from what
+
+This section and the next describe the code on the `master` branch, version 1.2.2-dev, which is not released yet. The latest release, v1.2.0, does not have these protections: it encrypts in another way, it can download updates, and entries saved by its console may be readable on disk. The top of the README says what to do if you used it.
 
 SecurePass is a local application. It has no network features: its web interface is served to the same computer only.
 
@@ -1471,15 +1473,14 @@ SecurePass is a local application. It has no network features: its web interface
 |---|---|
 | Someone copies the vault file | The entries are encrypted with AES-256-GCM, under a key derived for each save from a random 256-bit vault key. The passphrase opens that vault key through Argon2id (64 MiB, 3 passes), so every guess is expensive. `design/vault4-format.md` describes the format exactly. |
 | Someone alters the vault file | A change to the header or to the entries is detected when the vault is opened, and nothing is shown. |
-| Someone puts an older copy of the vault in its place while the app is unlocked | When the app next reads that file or saves to it, the session notices and writes nothing. It locks then, or, if the action was an edit, when the list is read again. Three actions are not covered: see the third limit below. |
-| A web page in your browser, or another program on the computer, calls the local web interface | A request from another page is refused by its Host and origin. Whatever sends it, a request for vault data needs a token that only the unlocked page holds. A token is given for the passphrase alone, and five wrong attempts within a minute block further attempts for a while. The page locks after 30 seconds without activity and after 15 minutes in any case. |
-| Someone learned an old passphrase and kept an old copy of the file | When you change the master passphrase, the app asks whether someone may know the current one, and if so gives every vault it lists a new key. The old copy then opens nothing that is written later. A vault the app does not list keeps its key, and so does one that is only re-encrypted from another passphrase. |
+| A web page in your browser, or another program on the computer, calls the local web interface | A request from another page is refused by its Host and origin. Whatever sends it, a request for vault data needs a token that only the unlocked page holds. A token is given only in exchange for the passphrase, and five wrong attempts within a minute block further attempts for a while. The page locks after 30 seconds without activity and after 15 minutes in any case. |
+| Someone learned an old passphrase and kept an old copy of the file | When you change the master passphrase, the app asks whether someone may know the current one, and if so gives every vault it lists a new key. The old copy then opens nothing that is written later. What was already in it stays readable with the old passphrase, so change those passwords at their sites. A vault the app does not list keeps its key, and so does one that is only re-encrypted from another passphrase. |
 
 ## What it does not protect from
 
-- A compromised operating system, a malicious browser extension, or any process with access to your account while the vault is unlocked. Python cannot guarantee that a key is erased from memory.
+- A compromised operating system, a malicious browser extension, or any process with access to your account. Locking the vault does not help against these, and Python cannot guarantee that a key is erased from memory.
 - A passphrase that can be guessed. The rule is 15 to 256 characters; nothing makes a guessable passphrase safe once the file has been copied.
-- An older, valid copy of the vault put in its place while the app is closed, or before you change the passphrase, change the vault's path or open the file again. Those actions, like the first unlock, open the file with the passphrase you type and take it as it is: the app does not yet remember the newest file it has seen.
+- An older, valid copy of the vault put in its place. The app does not yet remember the newest file it has seen. Every unlock opens the file with the passphrase you type and takes it as it is, and so do changing the passphrase, changing the vault's path and opening the file again. The page locks itself after 30 seconds without activity, so the next unlock is never far away. There is one check: a session that stays unlocked refuses to read or write a copy older than the one it last read or wrote, and writes nothing. It knows nothing of what another tab or session wrote since.
 - The loss of the passphrase. There is no reset and no recovery.
 - A build you did not verify. Install only from a release whose signature and publisher you checked, as the README describes.
 
@@ -1494,7 +1495,7 @@ Synchronisation between devices and an emergency access code are designed (see `
 
 At the end of "Security boundaries", add a line of its own: "How to report a vulnerability, and what is and is not protected, is in [SECURITY.md](SECURITY.md)."
 
-In the same section, one sentence of the third item is corrected. "A session that is already unlocked notices it and locks." becomes "A session that is already unlocked notices it when it next reads or saves that file: it writes nothing, and locks then or, after an edit, when the list is read again. Changing the passphrase, changing the path or opening the file again takes the file as it is."
+In the same section, one sentence of the third item is corrected. "A session that is already unlocked notices it and locks." becomes "A session that stays unlocked refuses to read or write a copy older than the one it last read or wrote, and writes nothing; every unlock, a change of passphrase or path, and opening the file again take the file as it is."
 
 - [ ] **Step 3: Run the suite**
 
@@ -1509,3 +1510,5 @@ git commit -m "Add a security policy: how to report, what is protected and what 
 ```
 
 **Amended after the implementer's check.** The task says to check every sentence against the code and to stop on one that is not true. Two were not. The smaller: the README does not hold all the limits under "Security boundaries". The larger is about the application, not about this document: the text first given here, and the README since phase 1B, said that an unlocked session notices an older copy of the vault put in its place, and locks. That holds when the app reads or saves. It does not hold for three actions that open the file again with the passphrase the user types and take what they find without comparing it with what the session held: changing the passphrase, changing the vault's path, and opening a file. The implementer reproduced the first two with synthetic data. The document and the README now say what the application does, down to one more detail the second check brought out: when the next action is an edit, the session refuses it and writes nothing, and locks only when the list is read again. The application itself is outside this plan, which changes nothing under `src/`; closing that gap is recorded for the owner as the first thing to do after this phase. Three looser sentences were tightened with it: the key the entries are encrypted under is derived from the vault key, the Host and origin checks stop other web pages and not another program, and a vault that is only re-encrypted from another passphrase keeps its key.
+
+**Amended again after the task review.** The review ran the corrected text against the application once more and found the promise about an older copy still too strong, in three ways. The check belongs to one unlocked session: after a lock and an unlock, which the page brings about by itself after 30 idle seconds, the older copy is simply opened. It compares with what that session last read or wrote, so a second tab's later save is unknown to it. And an older copy in the earlier file format is refused without the session locking. What is left is a small check and not a protection, so the row left the table of what the application protects, and the limit now says it whole. The review also saw what the plan's author had not: the document read as a description of the released application, and the latest release, v1.2.0, has none of this. The section now says which code it describes, and the line about supported versions says what is true of a project of this size: fixes go to `master` and ship with the next release.
