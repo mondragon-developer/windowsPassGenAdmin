@@ -25,6 +25,22 @@ def exercise(browser, url, home):
     tab.goto(url)
     expect(tab.locator("#pinSubmit")).to_be_enabled()
     assert not tab.url.split("/")[-1]
+    # Setup that finds an older vault is answered with `upgrade`, which is supplied here. The page
+    # leaves first-run mode, or the unlock after the upgrade would be sent to setup again.
+    found = tab.context.new_page()
+    found.goto(ORIGIN)
+    expect(found.locator("#pinSubmit")).to_have_text("Create vault")
+    found.route("**/api/pin/set", lambda route: route.fulfill(status=403, json={"ok": False, "upgrade": True}))
+    found.fill("#pinInput", MASTER)
+    found.fill("#setupRepeat", MASTER)
+    found.click("#pinSubmit")
+    expect(found.locator("#changePinModal")).to_be_visible()
+    expect(found.locator("#suspectedChoice")).to_be_hidden()
+    found.click("#closePinModal")
+    expect(found.locator("#pinSubmit")).to_have_text("Unlock")
+    expect(found.locator("#setupRepeat")).to_be_hidden()
+    assert (found.input_value("#pinInput"), found.input_value("#setupRepeat")) == ("", "")
+    found.close()
     tab.fill("#pinInput", MASTER)
     tab.fill("#setupRepeat", MASTER)
     tab.click("#pinSubmit")
@@ -61,10 +77,36 @@ def exercise(browser, url, home):
     tab.click("#changePinSubmit")
     expect(tab.locator("#changePinError")).to_contain_text("Answer")
     expect(tab.locator("#vaultPlan li")).to_have_count(0)
-    tab.check("#suspectedYes")
+    # The answer travels with the change as it was given. "No" is stopped here, before the server sees it.
+    answers = []
+
+    def stopped(route):
+        answers.append(route.request.post_data_json["suspected"])
+        route.fulfill(status=400, json={"ok": False, "error": "Stopped by the test."})
+
+    tab.route("**/api/pin/change", stopped)
+    tab.check("#suspectedNo")
     tab.click("#changePinSubmit")
     expect(tab.locator("#vaultPlan li")).to_have_count(1)
     tab.click("#changePinSubmit")
+    expect(tab.locator("#changePinError")).to_contain_text("Stopped by the test.")
+    assert answers == [False]
+    tab.unroute("**/api/pin/change")
+    # Closing the dialog forgets the answer together with the passphrases.
+    tab.click("#closePinModal")
+    tab.click("#changePinBtn")
+    expect(tab.locator("#suspectedNo")).not_to_be_checked()
+    expect(tab.locator("#suspectedYes")).not_to_be_checked()
+    assert tab.input_value("#currentPinInput") == ""
+    tab.fill("#currentPinInput", MASTER)
+    tab.fill("#newPinInput", NEXT)
+    tab.fill("#repeatPinInput", NEXT)
+    tab.check("#suspectedYes")
+    tab.click("#changePinSubmit")
+    expect(tab.locator("#vaultPlan li")).to_have_count(1)
+    with tab.expect_request("**/api/pin/change") as change:
+        tab.click("#changePinSubmit")
+    assert change.value.post_data_json["suspected"] is True
     expect(tab.locator("#pinModal")).to_be_visible()
     assert "sample" not in tab.content()
     assert tab.input_value("#editPassword") == ""
@@ -121,6 +163,24 @@ def exercise(browser, url, home):
     assert again.value.post_data_json == {"path": str(second)}
     expect(tab.locator("#editEntryModal")).to_be_hidden()
     expect(tab.locator("#confirmPinModal")).to_be_hidden()
+    # Choosing the file that is already in view, and giving no passphrase, changes nothing.
+    expect(tab.locator(".password-site").last).to_have_text("opened.invalid")
+    sent.clear()
+    tab.click("#openFileBtn")
+    tab.click("#confirmPinCancel")
+    expect(tab.locator("#confirmPinModal")).to_be_hidden()
+    expect(tab.locator(".edit-btn")).to_be_visible()
+    expect(tab.locator("#openedFilePath")).to_be_visible()
+    # Choosing another file moves the server to it at once. The file in view can no longer be edited,
+    # so it leaves the screen whether or not the other one opens. Here its passphrase is never given.
+    tab.unroute("**/api/file/browse")
+    tab.route("**/api/file/browse", lambda route: route.fulfill(json={"ok": True, "path": str(home / "other.vault")}))
+    tab.click("#openFileBtn")
+    tab.click("#confirmPinCancel")
+    expect(tab.locator("#confirmPinModal")).to_be_hidden()
+    expect(tab.locator(".edit-btn")).to_have_count(0)
+    expect(tab.locator("#openedFilePath")).to_be_hidden()
+    assert not sent
     for route in ("file/browse", "file/read", "passwords/update"):
         tab.unroute("**/api/" + route)
     if os.environ.get("CHECK_IDLE"):
