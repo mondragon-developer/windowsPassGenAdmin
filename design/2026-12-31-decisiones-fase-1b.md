@@ -63,7 +63,7 @@ las de versiones anteriores.
 | Preguntar por la sospecha al cambiar la frase | Hecho |
 | No registrar trazas de error con variables | Se mantiene: es una regla del plan y nada la cambió |
 | Política de la frase, incluida la regla de Unicode | La regla de 1.2.2 sigue igual y ya rechaza los caracteres sin asignar. Falta aplicarla a la forma normalizada (sección 5) |
-| Migración desde `VAULT3`, bloqueo de archivos y empaquetado | Hecho. El empaquetado solo se comprobó en Linux |
+| Migración desde `VAULT3`, bloqueo de archivos y empaquetado | Hecho. El empaquetado se comprobó en Linux, Windows y macOS |
 
 ## 2. Cómo se comprobó
 
@@ -107,8 +107,10 @@ las de versiones anteriores.
 - La reproducción con la que el revisor demostró el fallo de la edición (R15)
   se volvió a ejecutar contra el código corregido: el diálogo se cierra y ya no
   se puede guardar nada en el otro archivo.
-- **No se pudo comprobar aquí:** Windows y macOS. Solo la integración continua
-  del dueño puede hacerlo (sección 4).
+- **Windows y macOS:** comprobados el 2026-12-31 en la integración continua del
+  repositorio, con la autorización del dueño y sobre el mismo commit que la rama
+  de trabajo. En cada sistema pasaron las 137 pruebas y la comprobación del
+  ejecutable empaquetado: 4 min 52 s en Windows y 3 min 52 s en macOS.
 
 ## 3. Decisiones tomadas, en orden
 
@@ -170,12 +172,11 @@ que se había anotado (sección 4, punto 1).
    frase. La alternativa es que la sesión pueda tener varios archivos abiertos a
    la vez: es más cómoda y le da a la sesión acceso a más archivos.
    **Recomendación:** dejarlo como está.
-3. **Probar en Windows y macOS.** Solo la integración continua del repositorio
-   puede hacerlo, y se dispara al publicar una rama `test/securepass-migration-*`.
-   Esta sesión solo tiene permiso para publicar en la rama de trabajo, así que
-   hace falta la autorización del dueño. La revisión avisa además de que el
-   flujo `migration.yml` da 15 minutos a una batería que ahora gasta unos tres
-   solo en calcular llaves en Linux.
+3. **Probar en Windows y macOS: hecho el 2026-12-31.** El dueño autorizó
+   publicar la rama `test/securepass-migration-vault4-1b`, y la integración
+   continua pasó en los dos sistemas. El límite de 15 minutos del flujo
+   `migration.yml` sobra: la ejecución más larga tardó 4 min 52 s. Esa rama de
+   prueba ya se puede borrar.
 4. **Cuándo publicar una versión.** La versión sigue en `1.2.2-dev` y los
    instaladores no se tocaron. La lista de lo que falta antes está en la
    sección 6.
@@ -295,7 +296,6 @@ De la revisión de las correcciones finales:
 
 ### Antes de publicar una versión
 
-- Correr la migración en Windows y macOS (sección 4, punto 3).
 - Mostrar el motivo cuando el perfil no se puede leer al arrancar.
 - Borrar las copias temporales viejas cuando no hay ningún cambio pendiente.
 - Subir el número de versión y revisar los instaladores.
@@ -303,9 +303,8 @@ De la revisión de las correcciones finales:
 
 ### Para la fase de endurecimiento del repositorio
 
-Siguen pendientes los cuatro puntos anotados en la fase 1A, y se añade uno:
-
-- Dar más tiempo al flujo `migration.yml`.
+Siguen pendientes los cuatro puntos anotados en la fase 1A. El plan de esta fase
+es `design/plans/2026-12-31-phase-2-repository-hardening.md`.
 
 ### Para la fase de sincronización
 
