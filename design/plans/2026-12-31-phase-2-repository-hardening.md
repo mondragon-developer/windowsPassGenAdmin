@@ -36,7 +36,7 @@
 - Every workflow has, at top level, exactly `permissions:` with `contents: read`. A job that needs more says so itself. Every `actions/checkout` step sets `persist-credentials: false`.
 - No workflow uses `pull_request_target` or `workflow_run`. A workflow that runs on pull requests references no secret; the guard test reads this strictly, and refuses the word `secrets` anywhere in such a file.
 - No workflow uses a local action (`uses: ./…`): nothing would check what it runs.
-- A change to `.github/workflows/ci.yml`, other than another pin of an action it already uses, changes the digest `CHECKS` in `tests/test_workflows.py` in the same commit.
+- A change to `.github/workflows/ci.yml`, other than another pin of an action it already uses, changes its digest in `tests/test_workflows.py` in the same commit. From Task 3 on the same holds for `.gitleaks.toml`.
 - No file and no commit message carries an e-mail address, an account identifier of a service, a personal domain or a token. `SECURITY.md` gives no e-mail address.
 - Test data is fictitious: `example.invalid`, no personal names, domains, e-mails or account identifiers.
 - Public documents (`README.md`, `SECURITY.md`) are in English. Notes for the owner are in Spanish, under `design/`.
@@ -49,7 +49,7 @@
 
 1. **A pull request from a fork.** It must run the checks with a read-only token and reach no secret. `Checks` uses `pull_request` and references no secret; the guard tests refuse a secret in any workflow that runs on pull requests (Task 1) and notice if `Checks` stops running on them (Task 2).
 2. **An action or a tool that changes upstream under the same tag.** A moving tag would run new code with this repository's token. Every action is pinned to a commit (guard test, Task 1) and the scanner's archive is checked against a SHA-256 before it runs (Task 3).
-3. **A scanner that reports nothing because of its own configuration.** An allowlist that is too wide turns the scan into a formality. The `leaks` job first makes a throwaway key inside the runner and fails unless the scanner, with this repository's configuration, reports it (Task 3).
+3. **A scanner that reports nothing because of its own configuration.** An allowlist that is too wide turns the scan into a formality. Before it reads the history, the `leaks` job gives the scanner a throwaway repository with a block shaped like a key in every directory, and fails unless every one is reported with this repository's configuration; the configuration itself is under the tripwire of Task 2 (Task 3).
 4. **A dependency that becomes vulnerable while nothing here changes.** No pull request would trigger the audit. The audit also runs weekly (Tasks 2 and 4), and it covers every pinned requirements file, its own included.
 5. **A workflow added later.** Someone adds a workflow with a moving tag or wide permissions. The guard test reads every file in `.github/workflows/`, so the new file fails the suite until it conforms (Task 1).
 
@@ -84,9 +84,10 @@ The plan proceeds with the default of each; none of them blocks a task.
 | File | Responsibility |
 |---|---|
 | `tests/test_workflows.py` (new) | The publication rules of the workflows, as tests |
-| `.github/workflows/ci.yml` (replaces `migration.yml`) | The `Checks` workflow: `suite`, `packaged`, `secrets`, `audit` |
+| `.github/workflows/ci.yml` (replaces `migration.yml`) | The `Checks` workflow: `suite`, `packaged`, `leaks`, `audit` |
 | `.github/workflows/build-windows-exe.yml`, `release-windows-exe.yml` | Pinned and limited; otherwise unchanged |
 | `.gitleaks.toml` (new) | What the secret scanner may ignore, and why |
+| `tests/history_scan.py`, `tests/test_history_scan.py` (new) | The scan of every commit, judged without taking the scanner's word; the tests of that judgement |
 | `requirements-audit.in`, `requirements-audit.txt` (new) | The pinned auditor |
 | `.github/dependabot.yml` (new) | Weekly updates of the pinned actions |
 | `SECURITY.md` (new), `README.md` | How to report a vulnerability, what is protected, what is not |
@@ -379,7 +380,7 @@ In `tests/test_workflows.py`, add `import hashlib` as the first import, and in `
                          f"packaged app on Windows and macOS, and every other job it had, set CHECKS to {says}.")
 ```
 
-`problems` already refuses a secret in any workflow that runs on pull requests. This test is what keeps the checks themselves from disappearing or thinning out unnoticed. It is a tripwire and nothing more: it does not say what the checks must be, it says that they are the ones that were agreed, and it makes whoever changes them say so in the same commit. Tasks 3 and 4 add a job each to the workflow and give the new value of `CHECKS`.
+`problems` already refuses a secret in any workflow that runs on pull requests. This test is what keeps the checks themselves from disappearing or thinning out unnoticed. It is a tripwire and nothing more: it does not say what the checks must be, it says that they are the ones that were agreed, and it makes whoever changes them say so in the same commit. Tasks 3 and 4 add a job each to the workflow and give its new digest; Task 3 also puts the scanner's configuration under the same test, and `CHECKS` becomes the table `AGREED`.
 
 It has one limit that no test can lift: it runs inside the workflow it watches. A change that keeps the suite from running on a pull request keeps this test from running there too. Such a change shows on the push to `master` that follows the merge, where the suite runs again, and wherever the suite is run by hand. Requiring the checks on `master` would close that gap, and is a setting of the repository, which is the owner's.
 
@@ -488,25 +489,241 @@ If `Suite on Linux` fails for a reason that is about the runner and not about th
 ### Task 3: No secret in the history, checked on every change
 
 **Files:**
-- Create: `.gitleaks.toml`
+- Create: `.gitleaks.toml`, `tests/history_scan.py`, `tests/test_history_scan.py`
 - Modify: `.github/workflows/ci.yml`, `tests/test_workflows.py`
 
 **Interfaces:**
 - Consumes: the workflow of Task 2.
-- Produces: the job `leaks` ("No secret in the history"). Its name avoids the word `secrets`, which the guard test refuses in a workflow that runs on pull requests.
+- Produces: the job `leaks` ("No secret in the history"). Its name avoids the word `secrets`, which the guard test refuses in a workflow that runs on pull requests. `tests/history_scan.py`, run as `python tests/history_scan.py <the gitleaks program>`, with `trouble(status, printed, findings, planted=()) -> list[str]`, the judgement that the tests cover.
 
-The release binary of gitleaks cannot be downloaded in the environment this plan is executed in, so the job is the first run of that binary. The scanner itself has run already: the same version was built there from its published source (`go install github.com/zricethezav/gitleaks/v8@v8.30.1`), which carries the same rules, and was run over every commit the repository holds, the history from before the rewrite included.
+The release binary of gitleaks cannot be downloaded in the environment this plan is executed in. The scanner itself runs there all the same: the same version was built from its published source (`go install github.com/zricethezav/gitleaks/v8@v8.30.1`), which carries the same rules, and was run over every commit the repository holds, the history from before the rewrite included.
 
 With the default rules alone it reported findings in three files and nowhere else, and all of them are data published on purpose:
 
 - `tests/vectors/vault4.json`: the shared test vectors of the VAULT4 format, whose keys and passphrases are the point of the file.
 - `tests/test_vault4.py` and `design/plans/2026-12-30-phase-1a-vault4-codec.md`: one constant, `SERVER_AUTH_KAT`. It is the known answer of `keys.server_auth` for the published key `00..1f`, and the plan of phase 1A quotes the test that holds it.
 
-The configuration below takes out exactly those. With it, the scan of every commit reports no leaks, a key planted in a throwaway repository is still reported, and the value of `SERVER_AUTH_KAT` under any other name is still reported.
+The configuration below takes out exactly those. With it, the scan of every commit reports no leaks.
+
+**What the scanner does not do by itself.** Each of these was seen with the pinned version:
+
+- When git cannot be read (the folder is not a repository, git refuses an option), it prints an error, says `0 commits scanned` and ends in success.
+- It does not look at what a merge commit adds, unless git is told to show it.
+- A comment with its "allow" marker makes it skip a line, and a `.gitleaksignore` file makes it skip any finding listed there. Neither says why.
+- A leak and a failure of its own both end with status 1, unless another status is asked for leaks.
+
+So the job does not take the scanner's word. It runs `tests/history_scan.py`, which asks for status 42 on leaks, has the marker ignored, has git show what merges add, refuses a `.gitleaksignore` and a shallow checkout, and counts a run only when it shows what it must. Before the real history, the scanner is given a throwaway repository with a block shaped like a private key in every directory this repository has, and one more that only a merge commit adds, on a line with the marker. It has to report every one. That proves, on every run, that the binary works, that the configuration exempts no directory, that merges are read and that the marker is ignored. The block is random bytes in the armour of a key; no key is made.
 
 The release and the digest below were read from the project's release page on 2026-12-31: `gitleaks_8.30.1_linux_x64.tar.gz`, SHA-256 `551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb`. From 8.19 on the command is `gitleaks git`; from 8.25 on a global allowlist is written `[[allowlists]]`.
 
-- [ ] **Step 1: Write the configuration**
+- [ ] **Step 1: Write the failing tests of the judgement**
+
+`tests/test_history_scan.py`, whole file:
+
+```python
+"""The judgement of `history_scan.py`: a run of the scanner counts only when it shows what it must."""
+import unittest
+
+from history_scan import LEAKS, trouble
+
+CLEAN = "3:42PM INF 148 commits scanned.\n3:42PM INF scanned ~2546755 bytes (2.55 MB) in 781ms\n3:42PM INF no leaks found\n"
+KEY = dict(RuleID="private-key", StartLine=1, Commit="0123456789abcdef0123", Secret="REDACTED")
+
+
+class History(unittest.TestCase):
+    """The scan of the real history ends without a finding, without an error, and having read commits."""
+
+    def test_a_clean_scan_counts(self):
+        self.assertEqual(trouble(0, CLEAN, []), [])
+
+    def test_a_finding_is_named_by_its_place_and_not_by_its_value(self):
+        finding = dict(KEY, RuleID="generic-api-key", File="src/x.py", StartLine=7)
+        self.assertEqual(trouble(LEAKS, "3:42PM INF 3 commits scanned.\n3:42PM WRN leaks found: 1\n", [finding]),
+                         ["generic-api-key in src/x.py, line 7, commit 0123456789ab", f"the scanner ended with status {LEAKS}, not 0"])
+
+    def test_every_way_of_reading_nothing_is_refused(self):
+        unread = '3:38PM ERR [git] fatal: not a git repository\n3:38PM ERR error="stderr is not empty"\n3:38PM INF 0 commits scanned.\n'
+        cases = {
+            "git could not be read": (0, unread + "3:38PM WRN no leaks found in partial scan\n", []),
+            "an error among commits that were read": (0, CLEAN + "3:38PM ERR [git] error: Could not read 0123abc\n", []),
+            "a scan that stopped half way": (0, "3:38PM INF 12 commits scanned.\n3:38PM WRN partial scan completed in 1s\n", []),
+            "no commit read": (0, "3:38PM INF 0 commits scanned.\n3:38PM INF no leaks found\n", []),
+            "no word about commits": (0, "3:38PM INF no leaks found\n", []),
+            "a configuration that could not be read": (1, "3:38PM FTL unable to load gitleaks config\n", None),
+            "a scanner that could not start": (127, "", None),
+            "success claimed without a report": (0, CLEAN, None),
+        }
+        for name, (status, printed, findings) in cases.items():
+            with self.subTest(name):
+                self.assertNotEqual(trouble(status, printed, findings), [])
+
+
+class Planted(unittest.TestCase):
+    """The proof run reports the planted key in every place, with the status asked for leaks."""
+
+    PLACES = ["throwaway.pem", "src/throwaway.pem", "merged.pem"]
+    PRINTED = "3:42PM INF 2 commits scanned.\n3:42PM WRN leaks found: 3\n"
+
+    def report(self, *places, rule="private-key"):
+        return [dict(KEY, File=place, RuleID=rule) for place in places]
+
+    def test_every_planted_key_reported_counts(self):
+        self.assertEqual(trouble(LEAKS, self.PRINTED, self.report(*self.PLACES), self.PLACES), [])
+
+    def test_every_way_of_proving_nothing_is_refused(self):
+        cases = {
+            "a scanner that fails for another reason": (1, self.PRINTED, self.report(*self.PLACES)),
+            "a scanner that reports nothing": (0, CLEAN, []),
+            "a directory the configuration exempts": (LEAKS, self.PRINTED, self.report("throwaway.pem", "merged.pem")),
+            "a merge commit that was not read": (LEAKS, self.PRINTED, self.report("throwaway.pem", "src/throwaway.pem")),
+            "the key reported under another rule": (LEAKS, self.PRINTED, self.report(*self.PLACES, rule="generic-api-key")),
+            "something else reported with them": (LEAKS, self.PRINTED, self.report(*self.PLACES, "README.md")),
+            "no report": (LEAKS, self.PRINTED, None),
+            "an error on the way": (LEAKS, self.PRINTED + "3:38PM ERR [git] fatal: bad object\n", self.report(*self.PLACES)),
+        }
+        for name, (status, printed, findings) in cases.items():
+            with self.subTest(name):
+                self.assertNotEqual(trouble(status, printed, findings, self.PLACES), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
+```
+
+- [ ] **Step 2: Run them to see them fail**
+
+Run: `python -m unittest discover -s tests -p "test_history_scan.py" -v`
+Expected: one error, `ModuleNotFoundError: No module named 'history_scan'`.
+
+- [ ] **Step 3: Write the script**
+
+`tests/history_scan.py`, whole file:
+
+```python
+"""Scans every commit of this repository for secrets; the `leaks` job of `Checks` runs it.
+
+    python tests/history_scan.py <the gitleaks program>
+
+Left to itself the scanner fails open: it ends in success when git could not be read, it does not
+look at what a merge commit adds, a comment on a line makes it look away, and any failure of its
+own passes for a finding. So nothing here takes its word. A run counts only when it shows what it
+must. First the scanner is given a throwaway repository with a block shaped like a private key in
+every directory this repository has, and one more that only a merge commit adds, on a line that
+asks to be ignored: it has to report every one of them. Then it reads the real history, and has to
+end without a finding, without an error, and having read commits.
+"""
+import base64
+import json
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+LEAKS = 42  # the status asked of the scanner for "leaks found", so that no failure of its own passes for one
+OPTIONS = ["--no-banner", "--no-color", "--redact", "--ignore-gitleaks-allow", f"--exit-code={LEAKS}",
+           "--config", str(ROOT / ".gitleaks.toml"), "--log-opts=--all --diff-merges=first-parent",
+           "--report-format=json"]
+
+
+def git(folder, *words):
+    return subprocess.run(["git", "-C", str(folder), *words], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def key_shaped(first_line_ends=""):
+    """Random bytes in the armour of a private key. The armour is put together here, so that this file holds none."""
+    dashes, body = "-" * 5, base64.encodebytes(secrets.token_bytes(1200)).decode()
+    return f"{dashes}BEGIN PRIVATE KEY{dashes}{first_line_ends}\n{body}{dashes}END PRIVATE KEY{dashes}\n"
+
+
+def plant(folder):
+    """Makes the throwaway repository in `folder` and returns the files the scanner has to report in it."""
+    places = ["throwaway.pem"] + [f"{name}/throwaway.pem" for name in git(ROOT, "ls-tree", "-r", "-d", "--name-only", "HEAD").splitlines()]
+    git(folder, "init", "--quiet")
+    for setting in ("user.name=check", "user.email=check@example.invalid", "commit.gpgsign=false"):
+        git(folder, "config", *setting.split("="))
+    for place in places:
+        (folder / place).parent.mkdir(parents=True, exist_ok=True)
+        (folder / place).write_text(key_shaped(), encoding="utf-8")
+    git(folder, "add", "--all")
+    git(folder, "commit", "--quiet", "--message", "Random bytes shaped like a key, in every directory")
+    git(folder, "checkout", "--quiet", "-b", "side")
+    git(folder, "commit", "--quiet", "--allow-empty", "--message", "A side branch")
+    git(folder, "checkout", "--quiet", "-")
+    git(folder, "merge", "--quiet", "--no-ff", "--no-commit", "side")
+    (folder / "merged.pem").write_text(key_shaped(" # gitleaks:allow"), encoding="utf-8")
+    git(folder, "add", "--all")
+    git(folder, "commit", "--quiet", "--message", "The same, added by a merge commit alone, on a line that asks to be ignored")
+    return places + ["merged.pem"]
+
+
+def scan(scanner, folder, report):
+    """One run of the scanner over a repository: its status, what it printed, and what it reported (None without a report)."""
+    done = subprocess.run([scanner, "git", *OPTIONS, f"--report-path={report}", "."], cwd=folder, capture_output=True, text=True)
+    printed = re.sub(r"\x1b\[[0-9;]*m", "", done.stdout + done.stderr)
+    return done.returncode, printed, json.loads(report.read_text(encoding="utf-8")) if report.exists() else None
+
+
+def trouble(status, printed, findings, planted=()):
+    """What keeps a run from counting, one sentence each. `planted` is what it had to report: every planted file, or nothing."""
+    expected = {(place, "private-key") for place in planted}
+    found = []
+    if findings is None:
+        found.append("the scanner wrote no report")
+    else:
+        reported = {(entry["File"], entry["RuleID"]) for entry in findings}
+        found += [f"the key planted in {place} was not reported" for place, rule in sorted(expected - reported)]
+        found += [f"{entry['RuleID']} in {entry['File']}, line {entry['StartLine']}, commit {entry['Commit'][:12]}"
+                  for entry in findings if (entry["File"], entry["RuleID"]) not in expected]
+    if status != (LEAKS if planted else 0):
+        found.append(f"the scanner ended with status {status}, not {LEAKS if planted else 0}")
+    if re.search(r" (ERR|FTL) |partial scan", printed):
+        found.append("the scanner printed an error, so it may not have read everything")
+    read = re.search(r"(\d+) commits scanned", printed)
+    if not read or int(read.group(1)) < 1:
+        found.append("the scanner does not say that it read a single commit")
+    return found
+
+
+def main(scanner):
+    found = []
+    if (ROOT / ".gitleaksignore").exists():
+        found.append("a .gitleaksignore exempts findings without saying why; an exemption is an entry of .gitleaks.toml")
+    if git(ROOT, "rev-parse", "--is-shallow-repository") != "false":
+        found.append("this checkout is shallow, so not every commit is here to be read")
+    with tempfile.TemporaryDirectory() as scratch:
+        planted = Path(scratch) / "planted"
+        planted.mkdir()
+        places = plant(planted)
+        status, printed, findings = scan(scanner, planted, Path(scratch) / "planted.json")
+        proof = trouble(status, printed, findings, places)
+        print(f"A key planted in {len(places)} places:", "NOT every one reported.\n" + printed if proof else "every one reported.")
+        found += [f"with the planted keys, {sentence}" for sentence in proof]
+        status, printed, findings = scan(scanner, ROOT, Path(scratch) / "history.json")
+        print(printed.strip())
+        found += trouble(status, printed, findings)
+    for sentence in found:
+        print("PROBLEM:", sentence)
+    print(f"{len(found)} problem(s): this is not a clean scan." if found else "No secret in the history.")
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    sys.exit(main(sys.argv[1]))
+```
+
+The armour of the planted block is put together at run time on purpose: written out in this file, it would be reported as a private key by the scan the file runs.
+
+- [ ] **Step 4: Run the tests to see them pass**
+
+Run: `python -m unittest discover -s tests -p "test_history_scan.py" -v`
+Expected: 5 tests, OK.
+
+- [ ] **Step 5: Write the configuration**
 
 `.gitleaks.toml`, whole file:
 
@@ -524,12 +741,14 @@ description = "Keys, passphrases and passwords published on purpose: the shared 
 paths = ['''^tests/vectors/vault4\.json$''']
 
 [[allowlists]]
-description = "The known answer of the server-authentication derivation for the published key 00..1f, in the test that checks it and in the documents that quote that test"
+description = "The known answer of the server-authentication derivation for the published key 00..1f, in the test that checks it and in the plan that quotes that test"
+condition = "AND"
+paths = ['''^tests/test_vault4\.py$''', '''^design/plans/2026-12-30-phase-1a-vault4-codec\.md$''']
 regexTarget = "match"
-regexes = ['''SERVER_AUTH_KAT = "[0-9a-f]{64}"''']
+regexes = ['''^SERVER_AUTH_KAT = "[0-9a-f]{64}"$''']
 ```
 
-- [ ] **Step 2: Add the job**
+- [ ] **Step 6: Add the job, and put both files under the tripwire**
 
 In `.github/workflows/ci.yml`, after the `packaged` job (at the end of the file, after one empty line):
 
@@ -553,59 +772,82 @@ In `.github/workflows/ci.yml`, after the `packaged` job (at the end of the file,
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           echo "${GITLEAKS_SHA256}  ${RUNNER_TEMP}/gitleaks.tar.gz" | sha256sum --check --strict
           tar --extract --gzip --file "$RUNNER_TEMP/gitleaks.tar.gz" --directory "$RUNNER_TEMP" gitleaks
-      - name: Prove that the scanner, with this configuration, reports a planted key
-        run: |
-          planted="$RUNNER_TEMP/planted"
-          git init --quiet "$planted"
-          openssl genrsa -out "$planted/throwaway.pem" 2048 2>/dev/null
-          git -C "$planted" add throwaway.pem
-          git -C "$planted" -c user.name=check -c user.email=check@example.invalid commit --quiet \
-            --message "A key made for this check and thrown away with the runner"
-          if "$RUNNER_TEMP/gitleaks" git --no-banner --redact --config .gitleaks.toml "$planted"; then
-            echo "The scanner did not report a planted private key."
-            exit 1
-          fi
-      - name: Scan every commit that was fetched
-        run: '"$RUNNER_TEMP/gitleaks" git --no-banner --redact --config .gitleaks.toml --log-opts="--all" .'
+      - name: Prove the scanner on planted keys, then scan every commit that was fetched
+        run: python3 tests/history_scan.py "$RUNNER_TEMP/gitleaks"
 ```
 
-The workflow changed on purpose, so in `tests/test_workflows.py` the value of `CHECKS` becomes `7ef3496747efb2bef5c868208d69a973f30cb9f41976578ee7d239ad344a09a3`. In the docstring of the test under it, "A newer release of a pinned action does not count" becomes "Another pin of the same action does not count".
+In `tests/test_workflows.py`, the line that defines `FOLDER` becomes two:
 
-- [ ] **Step 3: Run the scanner here**
+```python
+ROOT = Path(__file__).resolve().parents[1]
+FOLDER = ROOT / ".github" / "workflows"
+```
 
-The dispatch says where the locally built scanner is. From the repository root, with the last line of the job:
+and in `Workflows`, `CHECKS`, the comment above it and the test under it are replaced by:
 
-Run: `<scanner> git --no-banner --redact --config .gitleaks.toml --log-opts="--all" .`
-Expected: `no leaks found`, exit status 0.
+```python
+    # A digest of what `Checks` says, with the pins of its actions left out, and of what its scanner may ignore.
+    AGREED = {
+        ".github/workflows/ci.yml": "038efa30cd30afb06534105b62317e87de3c8aabffbcdea79e0f55487ccd0384",
+        ".gitleaks.toml": "f3c35c5cebf7b62dbb6b24770481a32abd3ee185abb117e0ce4879d188d9b33c",
+    }
 
-Then run it once with a configuration, kept outside the repository, that holds nothing but `[extend]` and `useDefault = true`, and list the files of its report.
+    def test_the_checks_change_only_on_purpose(self):
+        """A tripwire: whoever changes what runs on every pull request changes this test in the same commit.
+
+        Another pin of the same action does not count, so that Dependabot's weekly proposals pass.
+        """
+        for name, agreed in self.AGREED.items():
+            with self.subTest(name):
+                self.assertTrue((ROOT / name).is_file(), f"{name} is gone")
+                text = (ROOT / name).read_text(encoding="utf-8")
+                says = hashlib.sha256(re.sub(r"(?m)@[0-9a-f]{40} # v\d+(\.\d+)*$", "@pin", text).encode("utf-8")).hexdigest()
+                self.assertEqual(says, agreed, f"{name} changed. If that is meant, and no check or scan became weaker "
+                                 f"by it, set its digest in AGREED to {says}.")
+```
+
+The workflow changed on purpose, which is why its digest does. The scanner's configuration joins it: what the scanner may ignore is the one setting of this job that a change could weaken without touching the workflow.
+
+- [ ] **Step 7: Run the scanner here**
+
+The dispatch says where the locally built scanner is. From the repository root:
+
+Run: `python tests/history_scan.py <scanner>`
+Expected: `A key planted in 12 places: every one reported.`, then the scanner's own lines ending in `no leaks found`, then `No secret in the history.`, exit status 0.
+
+Then run the scanner once by itself with a configuration, kept outside the repository, that holds nothing but `[extend]` and `useDefault = true`, and list the files of its report: `<scanner> git --no-banner --redact --config <that file> --log-opts="--all" --report-format json --report-path <a file outside the repository> .`
 Expected: findings, every one of them in `tests/vectors/vault4.json`, `tests/test_vault4.py` or `design/plans/2026-12-30-phase-1a-vault4-codec.md`. That shows that both entries are needed and that nothing else is waiting.
 
-If a finding names any other file, stop and report it: Step 6 says how it is settled, and it is not the implementer's decision.
+If a finding names any other file, stop and report it: Step 10 says how it is settled, and it is not the implementer's decision.
 
-- [ ] **Step 4: Run the guard tests and the suite**
+- [ ] **Step 8: Run the guard tests and the suite**
+
+Run: `python -m unittest discover -s tests -p "test_workflows.py" -v`
+Expected: 4 tests, OK.
 
 Run: `python -W error -m unittest discover -s tests -v`
-Expected: 141 tests, OK.
+Expected: 146 tests, OK.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 9: Commit**
 
 ```bash
-git add .gitleaks.toml .github/workflows/ci.yml tests/test_workflows.py
+git add .gitleaks.toml .github/workflows/ci.yml tests/history_scan.py tests/test_history_scan.py tests/test_workflows.py
 git commit -m "Scan the whole history for secrets on every change"
 ```
 
-- [ ] **Step 6: See it run, and settle what it finds (the controller does this, with the implementer)**
+- [ ] **Step 10: See it run, and settle what it finds (the controller does this, with the implementer)**
 
 Push the working branch and read the log of `No secret in the history` in the run that pull request 1 starts.
-Expected: the digest check prints `OK`; the planted-key step ends with the scanner's report of one leak and the step succeeding; the last step prints that no leaks were found.
+Expected: the digest check prints `OK`; the last step prints `A key planted in 12 places: every one reported.`, the scanner's lines ending in `no leaks found`, and `No secret in the history.`
 
 If the last step reports findings, each one is settled by this rule, in order:
 
 1. A real credential, or anything whose nature is not certain: **stop**. Nothing else is done until the owner has been told which file, which commit and which rule, without the value. A real credential is revoked first; removing it from the history comes second.
-2. Data published on purpose (a key, a passphrase or a known answer written into a test, or a document that quotes one): add one `[[allowlists]]` entry with a `description` that says what the data is, by the narrowest means that names it. One value in a file of code or prose is taken out by its name, with `regexes` and `regexTarget = "match"`. A file that is such data as a whole is taken out by its exact path. Never a directory, a rule for the whole repository, or anything under `src/`, `web/` or `.github/`.
+2. Data published on purpose (a key, a passphrase or a known answer written into a test, or a document that quotes one): add one `[[allowlists]]` entry with a `description` that says what the data is, by the narrowest means that names it. One value in a file of code or prose is taken out by its name and its files together: `condition = "AND"`, `paths`, and `regexes` with `regexTarget = "match"`, anchored at both ends. A file that is such data as a whole is taken out by its exact path. Never a directory, a rule for the whole repository, or anything under `src/`, `web/` or `.github/`.
 
-Amend the configuration, commit ("Allow the scanner the published test data of <file>"), push again and read the new run, until the last step reports no leaks. Record every finding and its settlement in the report.
+Amend the configuration and its digest in `AGREED`, commit ("Allow the scanner the published test data of <file>"), push again and read the new run, until the last step reports no leaks. Record every finding and its settlement in the report.
+
+**Amended after the task review.** The job first given here called the scanner three times from the workflow: once on a throwaway repository with a real key made by `openssl`, where any failing status counted as "reported", and once on the history, where status 0 counted as "clean". Its first run on GitHub passed, and proved the pinned binary and its digest. The review then showed what that job would not have noticed: a scan that read nothing ends in success, any failure of the scanner looked like a report of the planted key, what a merge commit adds was never read, and the entry for `SERVER_AUTH_KAT` took that name out in every file, `src/` included. It also named two quiet ways of exempting a line, and that nothing watched the configuration. All of it is corrected above: the logic moved from the workflow into a script with tests, the planted repository now proves each of those points on every run, the entry is tied to its two files, and the configuration is under the same tripwire as the workflow. One thing was considered and left out: comparing the number of commits the scanner says it read with the number git holds. The scanner counts only commits that change the text of a file, so the two numbers differ for honest reasons, and a check that fails on an honest commit gets switched off.
 
 ---
 
@@ -668,7 +910,7 @@ In `.github/workflows/ci.yml`, after the `leaks` job (at the end of the file, af
           -r requirements.txt -r requirements-build.txt -r tests/browser.txt -r requirements-audit.txt
 ```
 
-The workflow changed on purpose, so in `tests/test_workflows.py` the value of `CHECKS` becomes `5b531b28d6d956d6cb38c6b0d6c6965a84b790bdca8c7e1899b68682c6474cdb`.
+The workflow changed on purpose, so in `tests/test_workflows.py`, in `AGREED`, the digest of `.github/workflows/ci.yml` becomes `fa111f380c837c3eab8475e4e9057b4ae28241699020c21e325e2ce6b3f38181`.
 
 - [ ] **Step 4: Let Dependabot propose updates of the pinned actions**
 
@@ -689,14 +931,14 @@ All four jobs exist now, so the README can describe them.
 
 In "Updates and builds", after the code block with `python -m unittest discover -s tests -v`, add this paragraph:
 
-"Every pull request runs the `Checks` workflow: the suite on Linux with warnings as errors, the packaged check below on Windows and macOS, a scan of the whole history for secrets, and an audit of the pinned dependencies. `tests/test_workflows.py` keeps the workflows themselves to the rules: every action pinned to a commit, a read-only token unless a job says otherwise, and no secret within reach of a pull request. It also fails when `Checks` itself changes, until the digest it holds is changed in the same commit; another pin of an action it already uses is the one change that needs no such step, so that Dependabot's proposals pass."
+"Every pull request runs the `Checks` workflow: the suite on Linux with warnings as errors, the packaged check below on Windows and macOS, a scan of the whole history for secrets, and an audit of the pinned dependencies. The scan is `tests/history_scan.py`, which first proves the scanner on planted keys; with gitleaks installed, `python tests/history_scan.py gitleaks` runs it here. `tests/test_workflows.py` keeps the workflows themselves to the rules: every action pinned to a commit, a read-only token unless a job says otherwise, and no secret within reach of a pull request. It also fails when `Checks` itself or the scanner's configuration changes, until the digest it holds is changed in the same commit; another pin of an action it already uses is the one change that needs no such step, so that Dependabot's proposals pass."
 
 In "Browser and build checks", the last paragraph ends with "Review dependency changes before rebuilding." Add after it: "`requirements-audit.txt` pins the auditor that the `Checks` workflow runs over every requirements file, and is refreshed the same way."
 
 - [ ] **Step 6: Run the suite**
 
 Run: `python -W error -m unittest discover -s tests -v`
-Expected: 141 tests, OK.
+Expected: 146 tests, OK.
 
 - [ ] **Step 7: Commit**
 
@@ -777,7 +1019,7 @@ At the end of "Security boundaries", add a line of its own: "How to report a vul
 - [ ] **Step 3: Run the suite**
 
 Run: `python -W error -m unittest discover -s tests -v`
-Expected: 141 tests, OK.
+Expected: 146 tests, OK.
 
 - [ ] **Step 4: Commit**
 
