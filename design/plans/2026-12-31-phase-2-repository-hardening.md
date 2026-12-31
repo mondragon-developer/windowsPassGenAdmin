@@ -21,7 +21,7 @@
 | Checks on a pull request | None. No workflow has a `pull_request` trigger |
 | Windows and macOS | `migration.yml` passed on both for commit `4785470` (137 tests and both PASS lines on each; 4 min 52 s and 3 min 52 s) |
 | Secret detection | No configuration in the repository. The state of GitHub's own scanning cannot be read with the access this work has |
-| Secrets in the history | A pattern search of every commit of `master` and of the working branch found no key material, token or data file. No scanner has been run yet |
+| Secrets in the history | A pattern search of every commit of `master` and of the working branch found no key material, token or data file. gitleaks 8.30.1, built from its source, has since scanned every commit: all it reports is test data published on purpose (Task 3) |
 | Dependencies | `requirements.txt`, `requirements-build.txt` and `tests/browser.txt` are pinned with hashes. pip-audit 2.10.1 reports no known vulnerability in any of them |
 | Personal data in files | None found. `gmail.com` appears only as a placeholder for a site name |
 | Personal data in commit metadata | 9 of the 16 commits of `master` carry, as author and committer, an e-mail address that is not a GitHub no-reply address. One commit message has a co-author line. None of `master`'s commits is signed |
@@ -493,7 +493,16 @@ If `Suite on Linux` fails for a reason that is about the runner and not about th
 - Consumes: the workflow of Task 2.
 - Produces: the job `leaks` ("No secret in the history"). Its name avoids the word `secrets`, which the guard test refuses in a workflow that runs on pull requests.
 
-gitleaks cannot be downloaded in the environment this plan was written in, so its first run is the run of the job. The release and the digest below were read from the project's release page on 2026-12-31: `gitleaks_8.30.1_linux_x64.tar.gz`, SHA-256 `551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb`. From 8.19 on the command is `gitleaks git`; from 8.25 on a global allowlist is written `[[allowlists]]`.
+The release binary of gitleaks cannot be downloaded in the environment this plan is executed in, so the job is the first run of that binary. The scanner itself has run already: the same version was built there from its published source (`go install github.com/zricethezav/gitleaks/v8@v8.30.1`), which carries the same rules, and was run over every commit the repository holds, the history from before the rewrite included.
+
+With the default rules alone it reported findings in three files and nowhere else, and all of them are data published on purpose:
+
+- `tests/vectors/vault4.json`: the shared test vectors of the VAULT4 format, whose keys and passphrases are the point of the file.
+- `tests/test_vault4.py` and `design/plans/2026-12-30-phase-1a-vault4-codec.md`: one constant, `SERVER_AUTH_KAT`. It is the known answer of `keys.server_auth` for the published key `00..1f`, and the plan of phase 1A quotes the test that holds it.
+
+The configuration below takes out exactly those. With it, the scan of every commit reports no leaks, a key planted in a throwaway repository is still reported, and the value of `SERVER_AUTH_KAT` under any other name is still reported.
+
+The release and the digest below were read from the project's release page on 2026-12-31: `gitleaks_8.30.1_linux_x64.tar.gz`, SHA-256 `551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb`. From 8.19 on the command is `gitleaks git`; from 8.25 on a global allowlist is written `[[allowlists]]`.
 
 - [ ] **Step 1: Write the configuration**
 
@@ -511,6 +520,11 @@ useDefault = true
 [[allowlists]]
 description = "Keys, passphrases and passwords published on purpose: the shared test vectors of the VAULT4 format"
 paths = ['''^tests/vectors/vault4\.json$''']
+
+[[allowlists]]
+description = "The known answer of the server-authentication derivation for the published key 00..1f, in the test that checks it and in the documents that quote that test"
+regexTarget = "match"
+regexes = ['''SERVER_AUTH_KAT = "[0-9a-f]{64}"''']
 ```
 
 - [ ] **Step 2: Add the job**
@@ -555,19 +569,31 @@ In `.github/workflows/ci.yml`, after the `packaged` job (at the end of the file,
 
 The workflow changed on purpose, so in `tests/test_workflows.py` the value of `CHECKS` becomes `7ef3496747efb2bef5c868208d69a973f30cb9f41976578ee7d239ad344a09a3`.
 
-- [ ] **Step 3: Run the guard tests and the suite**
+- [ ] **Step 3: Run the scanner here**
+
+The dispatch says where the locally built scanner is. From the repository root, with the last line of the job:
+
+Run: `<scanner> git --no-banner --redact --config .gitleaks.toml --log-opts="--all" .`
+Expected: `no leaks found`, exit status 0.
+
+Then run it once with a configuration, kept outside the repository, that holds nothing but `[extend]` and `useDefault = true`, and list the files of its report.
+Expected: findings, every one of them in `tests/vectors/vault4.json`, `tests/test_vault4.py` or `design/plans/2026-12-30-phase-1a-vault4-codec.md`. That shows that both entries are needed and that nothing else is waiting.
+
+If a finding names any other file, stop and report it: Step 6 says how it is settled, and it is not the implementer's decision.
+
+- [ ] **Step 4: Run the guard tests and the suite**
 
 Run: `python -W error -m unittest discover -s tests -v`
 Expected: 141 tests, OK.
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
 git add .gitleaks.toml .github/workflows/ci.yml tests/test_workflows.py
 git commit -m "Scan the whole history for secrets on every change"
 ```
 
-- [ ] **Step 5: See it run, and settle what it finds (the controller does this, with the implementer)**
+- [ ] **Step 6: See it run, and settle what it finds (the controller does this, with the implementer)**
 
 Push the working branch and read the log of `No secret in the history` in the run that pull request 1 starts.
 Expected: the digest check prints `OK`; the planted-key step ends with the scanner's report of one leak and the step succeeding; the last step prints that no leaks were found.
@@ -575,7 +601,7 @@ Expected: the digest check prints `OK`; the planted-key step ends with the scann
 If the last step reports findings, each one is settled by this rule, in order:
 
 1. A real credential, or anything whose nature is not certain: **stop**. Nothing else is done until the owner has been told which file, which commit and which rule, without the value. A real credential is revoked first; removing it from the history comes second.
-2. Test data in `tests/` that exists to be public (a key or a passphrase written into a test): add one `[[allowlists]]` entry with the exact path as a regular expression and a `description` that says what the data is. Never allowlist a directory, a rule for the whole repository, or anything under `src/`, `web/` or `.github/`.
+2. Data published on purpose (a key, a passphrase or a known answer written into a test, or a document that quotes one): add one `[[allowlists]]` entry with a `description` that says what the data is, by the narrowest means that names it. One value in a file of code or prose is taken out by its name, with `regexes` and `regexTarget = "match"`. A file that is such data as a whole is taken out by its exact path. Never a directory, a rule for the whole repository, or anything under `src/`, `web/` or `.github/`.
 
 Amend the configuration, commit ("Allow the scanner the published test data of <file>"), push again and read the new run, until the last step reports no leaks. Record every finding and its settlement in the report.
 
