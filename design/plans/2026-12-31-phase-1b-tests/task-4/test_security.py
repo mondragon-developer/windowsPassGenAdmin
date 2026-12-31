@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import string
 import tempfile
@@ -428,6 +429,98 @@ class Storage(Profile):
         self.assertEqual(before, (self.config.read_bytes(), self.path.read_bytes(), self.second.read_bytes()))
         self.assertFalse(list(self.home.glob(".securepass-*")))
 
+    def test_a_current_profile_never_converts_a_file_of_another_format(self):
+        store.set_pin(MASTER)
+        store.save_password(**ITEM, file_path=self.path, held=store.unlock(MASTER))
+        config = self.config.read_bytes()
+        # Plain records and older vaults, whatever is given as the current passphrase: only an older
+        # profile is upgraded, because only there has a verifier accepted the passphrase first.
+        for data in (json.dumps(ITEM).encode() + b"\n", vault3([ITEM], MASTER), vault3([ITEM], NEXT)):
+            self.path.write_bytes(data)
+            for current in (MASTER, NEXT):
+                for use in (lambda: store.change_plan(current), lambda: store.change_pin(current, NEXT),
+                            lambda: store.change_pin(current, MASTER, rotate=True)):
+                    with self.assertRaisesRegex(store.VaultError, "Older vault format"):
+                        use()
+            self.assertEqual((data, config), (self.path.read_bytes(), self.config.read_bytes()))
+        self.assertFalse(list(self.home.glob(".securepass-*")))
+
+    def test_an_older_profile_whose_file_is_already_converted_becomes_current(self):
+        # A vault of the current format beside settings that still hold a verifier, as after a
+        # restore of files that do not match. Both the verifier and the slot check the passphrase.
+        self.path.write_bytes(vaults.fresh([ITEM], MASTER))
+        before = self.opened()
+        store._write_env_file(dict(APP_PIN_HASH=verifier(MASTER), PASSWORD_FILE_PATH=str(self.path),
+                                   VAULT_REQUIRED="1"))
+        self.assertTrue(store.requires_upgrade(MASTER))
+        self.assertIsNone(store.unlock(MASTER))
+        self.assertEqual(store.change_plan(MASTER)[0]["count"], 1)
+        store.change_pin(MASTER, MASTER)
+        self.assert_current()
+        after = self.opened()
+        self.assertEqual((after.entries, after.master_key, after.header.vault_id),
+                         (before.entries, before.master_key, before.header.vault_id))
+        # When the verifier and the vault disagree about the passphrase, nothing is written.
+        self.path.write_bytes(vaults.fresh([ITEM], NEXT))
+        store._write_env_file(dict(APP_PIN_HASH=verifier(MASTER), PASSWORD_FILE_PATH=str(self.path),
+                                   VAULT_REQUIRED="1"))
+        unchanged = self.config.read_bytes(), self.path.read_bytes()
+        for current in (MASTER, NEXT):
+            with self.assertRaisesRegex(store.VaultError, "Incorrect current passphrase"):
+                store.change_pin(current, MASTER)
+        self.assertEqual(unchanged, (self.config.read_bytes(), self.path.read_bytes()))
+
+    def test_a_registered_vault_that_is_gone_stops_the_upgrade_and_is_named(self):
+        self.vault3_profile([ITEM], second=[OTHER])
+        self.path.unlink()
+        before = self.config.read_bytes(), self.second.read_bytes()
+        self.assertTrue(store.verify_pin(MASTER))
+        self.assertIsNone(store.unlock(MASTER))
+        named = "Registered vault missing: " + re.escape(str(self.path)) + ".*OTHER_VAULTS"
+        for use in (lambda: store.change_plan(MASTER), lambda: store.change_pin(MASTER, NEXT)):
+            with self.assertRaisesRegex(store.VaultError, named):
+                use()
+        self.assertEqual(before, (self.config.read_bytes(), self.second.read_bytes()))
+        self.assertFalse(list(self.home.glob(".securepass-*")))
+        # The way out that the message gives: take the path out of the settings, then upgrade the rest.
+        store._write_env_file(dict(store._read_env_file(), OTHER_VAULTS="[]"))
+        store.change_pin(MASTER, NEXT)
+        self.assert_current(self.second)
+        self.assertEqual(self.entries(NEXT, self.second), [OTHER])
+
+    def test_entry_operations_respect_the_state_of_the_profile(self):
+        second = self.two_vaults()
+        key = store.open_file(self.path, MASTER)
+        uses = (lambda: store.read_passwords(self.path, key),
+                lambda: store.save_password(**OTHER, file_path=self.path, held=key),
+                lambda: store.update_password(self.path, 0, **OTHER, held=key),
+                lambda: store.open_file(self.path, MASTER))
+        # A profile written by a newer app is refused by these too, and nothing is written.
+        config, vault_bytes = self.config.read_bytes(), self.path.read_bytes()
+        self.config.write_bytes(config.replace(b"VAULT_FORMAT=4", b"VAULT_FORMAT=5"))
+        for use in uses:
+            with self.assertRaisesRegex(store.VaultError, "newer SecurePass"):
+                use()
+        self.assertEqual(vault_bytes, self.path.read_bytes())
+        self.config.write_bytes(config)
+        # A change that stopped half way is finished before anything else touches a vault.
+        write = vault.atomic_write
+
+        def fail(path, data):
+            if Path(path) == self.path:
+                raise OSError("simulated failure on the second replacement")
+            write(path, data)
+
+        with patch.object(vault, "atomic_write", side_effect=fail), self.assertRaises(OSError):
+            store.change_pin(MASTER, NEXT)
+        self.assertIn(b"ROTATION=", self.config.read_bytes())
+        for use in uses[:3]:
+            with self.assertRaises(vaults.Locked):  # the key was held for the file as it was before
+                use()
+        self.assertIsNone(store.open_file(self.path, MASTER))
+        self.assert_current(self.path, second)
+        self.assertEqual((self.entries(NEXT), self.entries(NEXT, second)), ([ITEM], [OTHER]))
+
     def test_an_upgrade_recovers_before_and_after_the_vault_replacement(self):
         self.vault3_profile()
         for stop, expected in ((2, MASTER), (3, NEXT)):
@@ -592,8 +685,8 @@ class Storage(Profile):
         plan = store.change_plan(MASTER)
         original = (second.read_bytes(), self.config.read_bytes())
         good = self.path.read_bytes()
-        for invalid in (None, b"broken", vaults.fresh([dict(ITEM, site="changed")], MASTER),
-                        vaults.fresh([ITEM], NEXT), vault3([ITEM], MASTER)):
+        changed = vaults.fresh([dict(ITEM, site="changed")], MASTER)
+        for invalid in (None, b"broken", changed, vaults.fresh([ITEM], NEXT), vault3([ITEM], MASTER)):
             if invalid is None:
                 self.path.unlink()
                 with self.assertRaises(vault.VaultError):
@@ -602,6 +695,11 @@ class Storage(Profile):
                 self.path.write_bytes(invalid)
             with self.assertRaises(vault.VaultError):
                 store.change_pin(MASTER, NEXT, expected=plan)
+            if invalid != changed:  # refused for what the file is, not only because it differs from the review
+                with self.assertRaises(vault.VaultError):
+                    store.change_pin(MASTER, NEXT)
+                with self.assertRaises(vault.VaultError):
+                    store.change_plan(MASTER)
             self.assertEqual(original, (second.read_bytes(), self.config.read_bytes()))
             self.assertEqual(vault.contents(self.path), invalid)
             self.assertFalse(list(self.home.glob(".securepass-rotation-*")))
