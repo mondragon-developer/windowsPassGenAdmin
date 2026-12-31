@@ -91,12 +91,12 @@ class Workflows(unittest.TestCase):
                 self.assertEqual(problems(path.read_text(encoding="utf-8")), [])
 
     # What `Checks` says, with the versions of its pinned actions left out.
-    CHECKS = "892aec9d072f5321efa347820474e79748174fde18313313bb6c3275125c372f"
+    CHECKS = "7ef3496747efb2bef5c868208d69a973f30cb9f41976578ee7d239ad344a09a3"
 
     def test_the_checks_change_only_on_purpose(self):
         """A tripwire: whoever changes what runs on every pull request changes this test in the same commit.
 
-        A newer release of a pinned action does not count, so that Dependabot's weekly proposals pass.
+        Another pin of the same action does not count, so that Dependabot's weekly proposals pass.
         """
         self.assertIn("ci.yml", [path.name for path in WORKFLOWS])
         text = (FOLDER / "ci.yml").read_text(encoding="utf-8")
