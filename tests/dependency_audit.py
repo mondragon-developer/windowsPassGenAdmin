@@ -8,7 +8,10 @@ so. It leaves out a package it cannot look up, unless told to be strict. And not
 answer shows that the advisory feed answered at all. So nothing here takes its word. First the
 auditor is asked about one pin with a known advisory, and has to name it. Then each file is
 audited by itself, from the list of its pins without their conditions, and the answer has to name
-every one of them, each without an advisory.
+every one of them, each without an advisory. A package that a file pins at two versions, each for
+its own condition, is asked about in two lists, because the auditor refuses one that names it twice. A line of a file that says something else than a
+pin (a package by its address, another index, another file to read) cannot be audited this way, and
+is a problem by itself.
 """
 import json
 from pathlib import Path
@@ -22,6 +25,7 @@ FILES = ["requirements.txt", "requirements-build.txt", "tests/browser.txt", "req
 KNOWN = ("requests", "2.19.1", "PYSEC-2018-28")  # a pin, and an advisory it has carried since 2018
 AUDITOR = [sys.executable, "-m", "pip_audit"]
 OPTIONS = ["--strict", "--no-deps", "--disable-pip", "--progress-spinner", "off", "--format", "json"]
+PIN = r"([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?==([^\s;\\]+)"
 
 
 def canonical(name):
@@ -30,8 +34,23 @@ def canonical(name):
 
 def pins(text):
     """Every `name==version` of a compiled requirements file, whatever condition its line carries."""
-    lines = re.findall(r"(?m)^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?==([^\s;\\]+)", text)
-    return [(canonical(name), version) for name, version in lines]
+    return [(canonical(name), version) for name, version in re.findall("(?m)^" + PIN, text)]
+
+
+def lists(pinned):
+    """The pins in as few lists as hold no name twice: the auditor refuses a list that names one package at two versions."""
+    made = []
+    for name, version in dict.fromkeys(pinned):
+        fits = next((group for group in made if name not in dict(group)), None)
+        if fits is None:
+            made.append(fits := [])
+        fits.append((name, version))
+    return made
+
+
+def unread(text):
+    """The lines of a compiled requirements file that say something and are not a pin."""
+    return [line for line in text.splitlines() if line and not line[0].isspace() and not line.startswith("#") and not re.match(PIN, line)]
 
 
 def ask(auditor, pinned, scratch):
@@ -51,7 +70,7 @@ def trouble(pinned, status, entries, known=None):
     found = [] if pinned else ["there is not one pin to audit"]
     audited = {canonical(entry["name"]): entry for entry in entries if "vulns" in entry}
     found += [f"{name} {version} was not audited" for name, version in pinned if name not in audited]
-    advisories = [(entry, advisory) for entry in audited.values() for advisory in entry["vulns"]]
+    advisories = list({(name, advisory["id"]): (entry, advisory) for name, entry in audited.items() for advisory in entry["vulns"]}.values())
     if known:
         if known not in [advisory["id"] for entry, advisory in advisories]:
             found.append(f"the auditor did not name {known}")
@@ -73,10 +92,14 @@ def main(auditor=AUDITOR, root=ROOT, files=FILES):
         print(f"A pin with a known advisory ({name} {version}, {advisory}):", "NOT reported.\n" + printed if proof else "reported.")
         found += [f"with the known pin, {sentence}" for sentence in proof]
         for file in files:
-            pinned = pins((root / file).read_text(encoding="utf-8"))
-            status, entries, printed = ask(auditor, pinned, Path(scratch))
-            wrong = trouble(pinned, status, entries)
-            print(f"{file}: {len(pinned)} pins,", "NOT a clean answer.\n" + printed if wrong else "every one audited, none with a known advisory.")
+            text = (root / file).read_text(encoding="utf-8")
+            pinned, said = pins(text), ""
+            wrong = [f"this line is not a pin, so nothing audits it: {line}" for line in unread(text)]
+            for asked in lists(pinned) or [[]]:
+                status, entries, printed = ask(auditor, asked, Path(scratch))
+                wrong += trouble(asked, status, entries)
+                said += printed
+            print(f"{file}: {len(pinned)} pins,", "NOT a clean answer.\n" + said if wrong else "every one audited, none with a known advisory.")
             found += [f"{file}: {sentence}" for sentence in wrong]
     for sentence in found:
         print("PROBLEM:", sentence)
