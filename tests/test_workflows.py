@@ -94,7 +94,7 @@ class Workflows(unittest.TestCase):
     # A digest of what `Checks` says, with the pins of its actions left out, of what its scanner may ignore,
     # and of the script that runs the scanner.
     AGREED = {
-        ".github/workflows/ci.yml": "038efa30cd30afb06534105b62317e87de3c8aabffbcdea79e0f55487ccd0384",
+        ".github/workflows/ci.yml": "1c9cf20c1c6a4012cbfb7ecd5f9ea9f7749daf7826316486c5847e22be49e803",
         ".gitleaks.toml": "a04384819951305ac932bd0064da731acf23f7569d49cbebcc3efc91f5d609dc",
         "tests/history_scan.py": "4d99b6af61208a4da74186b10cd4b0e935e104a2aa2797a45000cfcd1d1f41ac",
     }

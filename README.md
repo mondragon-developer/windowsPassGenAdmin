@@ -67,6 +67,8 @@ Run the local regression suite with
 python -m unittest discover -s tests -v
 ```
 
+Every pull request runs the `Checks` workflow: the suite on Linux with warnings as errors, the packaged check below on Windows and macOS, a scan of the whole history for secrets, and an audit of the pinned dependencies. The scan is `tests/history_scan.py`, which first proves the scanner on planted keys; with gitleaks installed, `python tests/history_scan.py gitleaks` runs it here. `tests/test_workflows.py` keeps the workflows themselves to the rules: every action pinned to a commit, a read-only token unless a job says otherwise, and no secret within reach of a pull request. It also fails when `Checks` itself, the scanner's configuration or the script that runs the scanner changes, until the digest it holds is changed in the same commit; another pin of an action it already uses is the one change that needs no such step, so that Dependabot's proposals pass.
+
 ### Native migration and recovery
 
 Close any other service on port 5000 first. Run `py -3.11 tests/run_native.py` on Windows or `python3.11 tests/run_native.py` on macOS. The pinned cryptography wheels support Apple Silicon. Intel Macs may need a source build. The runner creates a temporary copy from an explicit list of files, installs hash-checked dependencies, runs the suite and builds a temporary PyInstaller executable. It needs PyPI connectivity. It does not sign or upload the executable.
@@ -89,7 +91,7 @@ python -m pip install --require-hashes -r requirements.txt -r requirements-build
 python -m PyInstaller --onefile --noconsole --add-data "web;web" --hidden-import tkinter --icon web/icon.ico --name SecurePass --clean app.py
 ```
 
-The workflows run tests before packaging. For Linux and macOS use `--add-data "web:web"` and omit the Windows icon flag. To refresh pins, review the two `.in` files and use the corresponding `uv pip compile` command at the top of each generated requirements file. Review dependency changes before rebuilding.
+The workflows run tests before packaging. For Linux and macOS use `--add-data "web:web"` and omit the Windows icon flag. To refresh pins, review the two `.in` files and use the corresponding `uv pip compile` command at the top of each generated requirements file. Review dependency changes before rebuilding. `requirements-audit.txt` pins the auditor that the `Checks` workflow runs over every requirements file, and is refreshed the same way.
 
 ## Changelog
 
