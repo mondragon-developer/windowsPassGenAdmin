@@ -353,7 +353,7 @@ git commit -m "Pin every action to a commit and start every workflow from a read
 
 **Files:**
 - Create: `.github/workflows/ci.yml` (with `git mv` from `.github/workflows/migration.yml`)
-- Modify: `tests/test_workflows.py`
+- Modify: `tests/test_workflows.py`, `README.md`
 
 **Interfaces:**
 - Produces: the workflow `Checks` with the jobs `suite` ("Suite on Linux") and `packaged` ("Packaged app on windows-latest", "Packaged app on macos-latest"). Tasks 3 and 4 add the jobs `leaks` and `audit` to the same file. The names in quotes are what the owner will require on `master`.
@@ -363,18 +363,26 @@ git commit -m "Pin every action to a commit and start every workflow from a read
 In `tests/test_workflows.py`, in `Workflows`:
 
 ```python
-    def test_a_workflow_checks_every_pull_request(self):
-        on_pull_requests = [path.name for path in WORKFLOWS
-                            if re.search(r"(?m)^  pull_request:", path.read_text(encoding="utf-8"))]
-        self.assertIn("ci.yml", on_pull_requests)
+    def test_every_pull_request_is_checked(self):
+        self.assertIn("ci.yml", [path.name for path in WORKFLOWS])
+        text = (FOLDER / "ci.yml").read_text(encoding="utf-8")
+        # Every pull request starts the workflow: its trigger takes no filter.
+        self.assertRegex(text, r"(?m)^on:\n  pull_request:\n  \S")
+        # The checks are there, on both systems, and nothing but the weekly run skips a job or lets it fail quietly.
+        for line in ("        run: python -W error -m unittest discover -s tests -v",
+                     "        run: python tests/run_native.py --browser",
+                     "        os: [windows-latest, macos-latest]"):
+            self.assertIn(line + "\n", text)
+        self.assertEqual(set(re.findall(r"(?m)^ *if:.*$", text)), {"    if: github.event_name != 'schedule'"})
+        self.assertNotIn("continue-on-error", text)
 ```
 
-`problems` already refuses a secret in any workflow that runs on pull requests. This test is what keeps the checks themselves from disappearing unnoticed.
+`problems` already refuses a secret in any workflow that runs on pull requests. This test is what keeps the checks themselves from disappearing unnoticed: it fails when pull requests are filtered, when a job or a step gets a condition of its own, when a command or a system is dropped, and when a job is allowed to fail. Tasks 3 and 4 add the lines of their own jobs to its tuple.
 
 - [ ] **Step 2: Run it to see it fail**
 
 Run: `python -m unittest tests.test_workflows -v`
-Expected: the new test fails with `'ci.yml' not found in []` (no workflow runs on a pull request yet).
+Expected: the new test fails with `'ci.yml' not found in ['build-windows-exe.yml', 'migration.yml', 'release-windows-exe.yml', 'test-installers.yml']`.
 
 - [ ] **Step 3: Replace `migration.yml` with `ci.yml`**
 
@@ -400,7 +408,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: checks-${{ github.ref }}
+  group: checks-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -443,7 +451,11 @@ jobs:
         run: python tests/run_native.py --browser
 ```
 
-- [ ] **Step 4: Run the tests and the suite**
+- [ ] **Step 4: Point the README at the new file**
+
+In "Native migration and recovery", the sentence "The GitHub Actions workflow in `.github/workflows/migration.yml` adds `--browser` on Windows and macOS." becomes "The `Checks` workflow in `.github/workflows/ci.yml` adds `--browser` on Windows and macOS."
+
+- [ ] **Step 5: Run the tests and the suite**
 
 Run: `python -m unittest tests.test_workflows -v`
 Expected: 4 tests, OK.
@@ -451,14 +463,16 @@ Expected: 4 tests, OK.
 Run: `python -W error -m unittest discover -s tests -v`
 Expected: 141 tests, OK.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
-git add .github/workflows/ci.yml tests/test_workflows.py
+git add .github/workflows/ci.yml tests/test_workflows.py README.md
 git commit -m "Run the suite and the packaged check on every pull request"
 ```
 
-- [ ] **Step 6: See it run (the controller does this)**
+**Amended after the task review.** Three things changed. The README named the removed workflow in one sentence, which Step 4 now corrects. The test first given here only looked for a workflow that mentions pull requests, and would have passed with a filter on the trigger, a job that skips them, or the commands gone; the one above pins each of those. And the concurrency group now includes the event, because the weekly run and a push to `master` share a ref: the weekly run, which skips these jobs, could have cancelled the checks of a push.
+
+- [ ] **Step 7: See it run (the controller does this)**
 
 Push the working branch. Pull request 1 starts `Checks` on the new commit; read the run.
 Expected: `Suite on Linux` succeeds with 141 tests; `Packaged app on windows-latest` and `Packaged app on macos-latest` succeed, each with 137 tests and both PASS lines.
@@ -471,7 +485,7 @@ If `Suite on Linux` fails for a reason that is about the runner and not about th
 
 **Files:**
 - Create: `.gitleaks.toml`
-- Modify: `.github/workflows/ci.yml`
+- Modify: `.github/workflows/ci.yml`, `tests/test_workflows.py`
 
 **Interfaces:**
 - Consumes: the workflow of Task 2.
@@ -537,6 +551,15 @@ In `.github/workflows/ci.yml`, after the `packaged` job:
         run: '"$RUNNER_TEMP/gitleaks" git --no-banner --redact --config .gitleaks.toml --log-opts="--all" .'
 ```
 
+In `tests/test_workflows.py`, in `test_every_pull_request_is_checked`, add two lines to the tuple, after the one that names the two systems, so that the digest check and the scan cannot be dropped unnoticed either:
+
+```python
+                     "          echo \"${GITLEAKS_SHA256}  ${RUNNER_TEMP}/gitleaks.tar.gz\" | sha256sum --check --strict",
+                     "        run: '\"$RUNNER_TEMP/gitleaks\" git --no-banner --redact --config .gitleaks.toml --log-opts=\"--all\" .'",
+```
+
+(The closing parenthesis and colon of the tuple move to the last of these lines.)
+
 - [ ] **Step 3: Run the guard tests and the suite**
 
 Run: `python -W error -m unittest discover -s tests -v`
@@ -545,7 +568,7 @@ Expected: 141 tests, OK.
 - [ ] **Step 4: Commit**
 
 ```bash
-git add .gitleaks.toml .github/workflows/ci.yml
+git add .gitleaks.toml .github/workflows/ci.yml tests/test_workflows.py
 git commit -m "Scan the whole history for secrets on every change"
 ```
 
@@ -567,7 +590,7 @@ Amend the configuration, commit ("Allow the scanner the published test data of <
 
 **Files:**
 - Create: `requirements-audit.in`, `requirements-audit.txt`, `.github/dependabot.yml`
-- Modify: `.github/workflows/ci.yml`, `README.md`
+- Modify: `.github/workflows/ci.yml`, `tests/test_workflows.py`, `README.md`
 
 **Interfaces:**
 - Consumes: the workflow of Task 2.
@@ -622,6 +645,12 @@ In `.github/workflows/ci.yml`, after the `leaks` job:
           -r requirements.txt -r requirements-build.txt -r tests/browser.txt -r requirements-audit.txt
 ```
 
+In `tests/test_workflows.py`, in `test_every_pull_request_is_checked`, add one line to the tuple, after the scan's:
+
+```python
+                     "          python -m pip_audit --require-hashes --disable-pip",
+```
+
 - [ ] **Step 4: Let Dependabot propose updates of the pinned actions**
 
 `.github/dependabot.yml`, whole file:
@@ -653,7 +682,7 @@ Expected: 141 tests, OK.
 - [ ] **Step 7: Commit**
 
 ```bash
-git add requirements-audit.in requirements-audit.txt .github/dependabot.yml .github/workflows/ci.yml README.md
+git add requirements-audit.in requirements-audit.txt .github/dependabot.yml .github/workflows/ci.yml tests/test_workflows.py README.md
 git commit -m "Audit the pinned dependencies on every change and every week"
 ```
 
