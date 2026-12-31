@@ -641,16 +641,21 @@ class Codec(unittest.TestCase):
         self.assertTrue(codec.may_replace(codec.open_with_passphrase(later, PHRASE), trusted))
         self.assertTrue(codec.may_replace(codec.open_with_key(self.data, key), trusted))
         for earlier in (codec.open_with_key(self.data, key), self.opened):
-            self.assertFalse(codec.may_replace(earlier, codec.peek(later)))
+            self.assertFalse(codec.may_replace(earlier, codec.open_with_key(later, key).header))
         # Whoever holds the key can claim another key id and a far epoch around content sealed with it.
         forged = codec.open_with_key(self.sealed(payload, key_id="ef" * 16, epoch=99), key)
         self.assertTrue(layout.not_older(forged.header, trusted))  # the header rule alone would accept it
         self.assertFalse(codec.may_replace(forged, trusted))
+        # One claim that differs is enough, whichever it is.
+        for claim in (dict(vault_id="ef" * 16), dict(key_id="ef" * 16), dict(epoch=2)):
+            lone = codec.open_with_key(self.sealed(payload, **claim), key)
+            self.assertEqual((lone.entries, lone.header.revision), (self.items, trusted.revision))
+            self.assertFalse(codec.may_replace(lone, trusted), claim)
         # A slot changed elsewhere (a passphrase change) has to be opened with the passphrase.
         changed = codec.change_passphrase(self.opened, NEXT, params=FAST)
         self.assertFalse(codec.may_replace(codec.open_with_key(changed, key), trusted))
         self.assertTrue(codec.may_replace(codec.open_with_passphrase(changed, NEXT), trusted))
-        # A rotation is accepted only through the passphrase, and nothing built by hand counts as that.
+        # A rotation is accepted only through the passphrase; a value built by hand claims nothing unless it says so.
         rotated = codec.open_with_passphrase(codec.rotate(self.opened, PHRASE, params=FAST), PHRASE)
         self.assertTrue(codec.may_replace(rotated, trusted))
         by_hand = codec.Opened(rotated.master_key, rotated.header, rotated.entries)

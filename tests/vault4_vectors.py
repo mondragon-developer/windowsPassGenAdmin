@@ -150,6 +150,7 @@ def _header_cases(data):
         ("header-revision-not-safe", top(revision=2**53), "invalid", "header"),
         ("header-memory-as-float", with_header(_swap(raw, memory, memory + b".0")), "invalid", "header"),
         ("header-memory-not-safe", slot(m=2**53), "invalid", "header"),
+        ("header-passes-negative", slot(t=-1), "invalid", "header"),
         ("header-misspelled-and-out-of-range",
          with_header(json.dumps({**header, "slot": {**header["slot"], "m": 1024}}).encode("ascii")),
          "invalid", "header"),

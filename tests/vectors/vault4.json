@@ -143,6 +143,13 @@
   },
   {
    "error": "invalid",
+   "file": "W1ZBVUxUNF0AAAEzeyJlcG9jaCI6MSwia2V5X2lkIjoiOWEyZmI5ZDM4MTVkODBiMDIzNzhjOTAzMjU3N2JkZTEiLCJyZXZpc2lvbiI6MSwic2xvdCI6eyJrZGYiOiJhcmdvbjJpZCIsIm0iOjE5NDU2LCJub25jZSI6ImR5WjNEbldQMXNSN3dncnUiLCJwIjoxLCJzYWx0IjoiLzRQR3ZsYmZNSEdkY2hwTzM3bTUzQT09IiwidCI6LTEsIndyYXBwZWQiOiJWamdkS1VXZjJZNkUrSHorSllUY3NPRlgrVmhoTVBPN21DWUdlZEE2VWY4QkFGMUhmcGdqLzVORjI2aURWU0w2In0sInYiOjQsInZhdWx0X2lkIjoiMDc3MjAwY2FmNjRmMzdjOWZhYzQxZTE0ODJkNmEwNzMifUpYigpvCbPBsIavJw2FANy0uV8bCIiFkGgogvVqWcdbLLLYgWEIn1IU+6wk/xnyC476ZyZf85tIvk8LlAwFZNy/MROqa0pIejP3",
+   "name": "header-passes-negative",
+   "passphrase": "pelican lantern canyon frost",
+   "stage": "header"
+  },
+  {
+   "error": "invalid",
    "file": "W1ZBVUxUNF0AAAFJeyJlcG9jaCI6IDEsICJrZXlfaWQiOiAiOWEyZmI5ZDM4MTVkODBiMDIzNzhjOTAzMjU3N2JkZTEiLCAicmV2aXNpb24iOiAxLCAic2xvdCI6IHsia2RmIjogImFyZ29uMmlkIiwgIm0iOiAxMDI0LCAibm9uY2UiOiAiZHlaM0RuV1Axc1I3d2dydSIsICJwIjogMSwgInNhbHQiOiAiLzRQR3ZsYmZNSEdkY2hwTzM3bTUzQT09IiwgInQiOiAyLCAid3JhcHBlZCI6ICJWamdkS1VXZjJZNkUrSHorSllUY3NPRlgrVmhoTVBPN21DWUdlZEE2VWY4QkFGMUhmcGdqLzVORjI2aURWU0w2In0sICJ2IjogNCwgInZhdWx0X2lkIjogIjA3NzIwMGNhZjY0ZjM3YzlmYWM0MWUxNDgyZDZhMDczIn1KWIoKbwmzwbCGrycNhQDctLlfGwiIhZBoKIL1alnHWyyy2IFhCJ9SFPusJP8Z8guO+mcmX/ObSL5PC5QMBWTcvzETqmtKSHoz9w==",
    "name": "header-misspelled-and-out-of-range",
    "passphrase": "pelican lantern canyon frost",

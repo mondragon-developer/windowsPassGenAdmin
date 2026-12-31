@@ -36,6 +36,7 @@ INVALID = {
     "header-revision-not-safe": ("invalid", "header"),
     "header-memory-as-float": ("invalid", "header"),
     "header-memory-not-safe": ("invalid", "header"),
+    "header-passes-negative": ("invalid", "header"),
     "header-misspelled-and-out-of-range": ("invalid", "header"),
     "memory-too-small": ("settings", "header"),
     "memory-above-ceiling": ("settings", "header"),
