@@ -1112,6 +1112,10 @@ async function openPasswordFile() {
       return;
     }
 
+    // The server has moved to the chosen file, so another file still in view can
+    // no longer be edited. Take it off the screen, whether or not this one opens.
+    if (currentViewPath && currentViewPath !== browseData.path) hideSensitiveUI();
+
     // Now read the selected file with its own passphrase. The typed value lives
     // only inside this callback, which ends as soon as the request has left.
     const data = await requestFilePassphrase()
