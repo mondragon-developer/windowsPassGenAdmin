@@ -160,9 +160,10 @@ La aplicación todavía no lo usa: conectarlo es la fase 1B.
 
 ### Para la fase 1B
 
+El plan de esta fase es `design/plans/2026-12-31-phase-1b-vault4-in-the-app.md`.
+
 - Leer cada archivo escrito antes de reemplazar el que está en disco.
-- Guardar fuera del archivo la última revisión, época y llave de confianza, y no
-  guardar nada tomado de un encabezado sin abrir.
+- No guardar nada tomado de un encabezado sin abrir.
 - Usar `codec.may_replace` para decidir si un archivo recibido sustituye al de
   confianza, y bloquear la sesión cuando lo rechace.
 - Obtener cada bóveda abierta de una función de apertura. No construirla ni
@@ -175,6 +176,13 @@ La aplicación todavía no lo usa: conectarlo es la fase 1B.
 
 ### Para la fase de sincronización
 
+- Guardar fuera del archivo la última revisión, época y llave de confianza, para
+  rechazar una copia vieja también después de reiniciar la app. Estaba anotado
+  para la fase 1B y el plan de esa fase lo movió aquí: en una sola computadora ese
+  registro quedaría junto a la bóveda, bajo el mismo acceso, así que no protegería
+  de nada y rompería la forma documentada de restaurar un respaldo. Con la
+  sincronización sí protege, porque el servidor no puede tocarlo. Hasta entonces
+  solo una sesión abierta rechaza una copia más vieja.
 - Fusionar dos archivos guardados a partir del mismo y ordenar dos rotaciones
   hechas a partir del mismo.
 - El protocolo de la prueba de bóveda abierta, que hoy es un valor fijo.
