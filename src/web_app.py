@@ -334,6 +334,8 @@ def path():
                 sessions.failed()
             raise
         g.session.held = {store.get_password_file_path(): store.unlock(current)}
+        g.session.selected_file = None
+        g.session.viewed = None
         g.session.profile = store.profile_id()
     return jsonify(ok=True, path=store.get_password_file_path())
 
@@ -390,6 +392,8 @@ def browse():
 @protected(reveal=True)
 def read_file():
     path = selected_file()
+    if "pin" not in g.body and path in g.session.held:  # the page reads the file again after an edit
+        return listing(path)
     failure = throttled()
     if failure:
         return failure
