@@ -109,8 +109,20 @@ def exercise(browser, url, home):
     expect(tab.locator(".password-site").last).to_have_text("opened.invalid")
     assert sent == {"path": str(second), "pin": "phrase of the other file"}
     assert tab.input_value("#confirmPinInput") == ""
-    tab.unroute("**/api/file/browse")
-    tab.unroute("**/api/file/read")
+    # Saving an edit of the viewed file reads its list again. The session holds that file's key,
+    # so the page sends the path alone and does not ask for the passphrase a second time.
+    tab.route("**/api/passwords/update", lambda route: route.fulfill(json={"ok": True}))
+    tab.click(".edit-btn")
+    tab.fill("#editSite", "edited.invalid")
+    tab.click("#editSubmit")
+    tab.fill("#confirmPinInput", NEXT)
+    with tab.expect_request("**/api/file/read") as again:
+        tab.click("#confirmPinSubmit")
+    assert again.value.post_data_json == {"path": str(second)}
+    expect(tab.locator("#editEntryModal")).to_be_hidden()
+    expect(tab.locator("#confirmPinModal")).to_be_hidden()
+    for route in ("file/browse", "file/read", "passwords/update"):
+        tab.unroute("**/api/" + route)
     if os.environ.get("CHECK_IDLE"):
         # Give the server no lock notification. Verify both clocks independently.
         tab.route("**/api/pin/lock", lambda route: route.abort())

@@ -991,6 +991,29 @@ class Web(Profile):
         self.assertEqual(self.call("save", ITEM, token).status_code, 200)
         self.assertEqual((self.entries(), self.entries(MASTER, target)), ([], [ITEM]))
         self.assertEqual(self.call("passwords", token=token).json["count"], 1)
+        # A file that was being viewed is forgotten with its key. An edit aimed at it is refused,
+        # and the session, which now belongs to the new active vault, goes on.
+        other = self.home / "detached.vault"
+        other.write_bytes(vaults.fresh([OTHER], NEXT))
+        session.selected_file = str(other)
+        self.assertEqual(self.call("file/read", dict(path=str(other), pin=NEXT), token).status_code, 200)
+        self.assertEqual(self.call("path", dict(path=str(self.path), current=MASTER), token).status_code, 200)
+        self.assertEqual((list(session.held), session.selected_file, session.viewed), ([str(self.path)], None, None))
+        self.call("pin/confirm", {"pin": MASTER, "edit": True}, token)
+        edit = dict(OTHER, index=0, path=str(other))
+        self.assertEqual(self.call("passwords/update", edit, token).status_code, 403)
+        self.assertEqual(self.entries(NEXT, other), [OTHER])
+        self.assertEqual(self.call("generate", {}, token).status_code, 200)
+
+    def test_unlocking_derives_the_key_once(self):
+        self.setup_vault()
+        with patch.object(vault4.keys, "stretch", wraps=vault4.keys.stretch) as stretch:
+            self.assertEqual(self.call("pin/verify", {"pin": MASTER}).status_code, 200)
+            self.assertEqual(stretch.call_count, 1)
+            self.assertEqual(self.call("pin/verify", {"pin": NEXT}).status_code, 403)
+            self.assertEqual(stretch.call_count, 2)
+            self.assertEqual(self.call("pin/verify", {"pin": "short"}).status_code, 403)
+            self.assertEqual(stretch.call_count, 3)
 
     def test_open_file_asks_for_the_passphrase_of_that_file(self):
         token = self.setup_vault()
@@ -1013,16 +1036,26 @@ class Web(Profile):
         self.assertEqual(self.call("passwords/update", edit, token).status_code, 200)
         self.assertEqual(self.entries(NEXT, other), [dict(OTHER, password="changed")])
         self.assertEqual(self.entries(), [ITEM])
+        # Reading the file again, as the page does after an edit, takes no passphrase: the session holds its key.
+        attempts = len(web.sessions._failures)
+        response = self.call("file/read", read, token)
+        self.assertEqual((response.status_code, [json.loads(e) for e in response.json["entries"]]),
+                         (200, [dict(OTHER, password="changed")]))
         # Hiding forgets the viewed file and its key. The active vault stays unlocked.
         self.assertEqual(self.call("pin/hide", {}, token).status_code, 200)
         self.assertEqual(list(session.held), [str(self.path)])
         self.assertEqual(self.call("save", OTHER, token).status_code, 200)
-        # A file in an older format is named as such, and counts as no attempt.
+        self.assertEqual(len(web.sessions._failures), attempts)
+        # Without the key, reading it again needs the passphrase again.
         session.revealed, session.selected_file = True, str(other)
+        self.assertEqual(self.call("file/read", read, token).status_code, 403)
+        self.assertEqual(len(web.sessions._failures), attempts + 1)
+        # A file in an older format is named as such, and counts as no attempt.
         other.write_bytes(vault3([OTHER], NEXT))
         response = self.call("file/read", dict(read, pin=NEXT), token)
         self.assertEqual(response.status_code, 400)
         self.assertIn("Older vault format", response.json["error"])
+        self.assertEqual(len(web.sessions._failures), attempts + 1)
 
     def test_wrong_passphrases_for_a_file_or_a_path_count_as_attempts(self):
         token = self.setup_vault()
