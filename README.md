@@ -53,9 +53,11 @@ The default directory is `%LOCALAPPDATA%\SecurePass` on Windows and `~/SecurePas
 
 - Random choices and shuffling use the operating system's cryptographic random source. The shared writer saves only with the key of a vault that was opened with its passphrase.
 - Each `[VAULT4]` file holds a header, a slot and the encrypted entries. Argon2id (64 MiB, 3 passes) turns the passphrase into the key that opens the slot, the slot holds the random 256-bit vault key, and each save encrypts the entries with AES-256-GCM under a fresh key derived from the vault key. `design/vault4-format.md` describes the format exactly. The file limit is 16 MiB.
-- Writes use a per-profile interprocess lock and a private temporary file in the destination directory, which is read back before it replaces the old file. An upgrade from an earlier format records its state in the settings, so the next launch can finish or undo it. The app does not yet remember the newest file it has seen: an older valid copy put in its place opens with the passphrase. A session that is already unlocked notices it and locks.
+- Writes use a per-profile interprocess lock and a private temporary file in the destination directory, which is read back before it replaces the old file. An upgrade from an earlier format records its state in the settings, so the next launch can finish or undo it. The app does not yet remember the newest file it has seen: an older valid copy put in its place opens with the passphrase. A session that is already unlocked notices it when it next reads or saves that file: it writes nothing, and locks then or, after an edit, when the list is read again. Changing the passphrase, changing the path or opening the file again takes the file as it is.
 - The local API checks the Host and browser origin, requires a custom header and JSON POSTs, uses short-lived per-tab tokens held in memory and rejects stale edits. Five incorrect web confirmations or unlock attempts within a minute temporarily block further verification in that process. Local rate limits cannot protect a stolen vault file.
 - The server holds the vault key in memory while unlocked, not the passphrase. Python cannot guarantee secure erasure. A compromised operating system, malicious browser extension or process with access to your account can expose secrets. Keep remote access disabled. No mobile sync or cloud backup is included.
+
+How to report a vulnerability, and what is and is not protected, is in [SECURITY.md](SECURITY.md).
 
 ## Updates and builds
 
