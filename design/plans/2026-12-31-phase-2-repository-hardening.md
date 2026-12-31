@@ -36,7 +36,7 @@
 - Every workflow has, at top level, exactly `permissions:` with `contents: read`. A job that needs more says so itself. Every `actions/checkout` step sets `persist-credentials: false`.
 - No workflow uses `pull_request_target` or `workflow_run`. A workflow that runs on pull requests references no secret; the guard test reads this strictly, and refuses the word `secrets` anywhere in such a file.
 - No workflow uses a local action (`uses: ./…`): nothing would check what it runs.
-- A change to `.github/workflows/ci.yml`, other than a newer release of a pinned action, changes the digest `CHECKS` in `tests/test_workflows.py` in the same commit.
+- A change to `.github/workflows/ci.yml`, other than another pin of an action it already uses, changes the digest `CHECKS` in `tests/test_workflows.py` in the same commit.
 - No file and no commit message carries an e-mail address, an account identifier of a service, a personal domain or a token. `SECURITY.md` gives no e-mail address.
 - Test data is fictitious: `example.invalid`, no personal names, domains, e-mails or account identifiers.
 - Public documents (`README.md`, `SECURITY.md`) are in English. Notes for the owner are in Spanish, under `design/`.
@@ -381,6 +381,8 @@ In `tests/test_workflows.py`, add `import hashlib` as the first import, and in `
 
 `problems` already refuses a secret in any workflow that runs on pull requests. This test is what keeps the checks themselves from disappearing or thinning out unnoticed. It is a tripwire and nothing more: it does not say what the checks must be, it says that they are the ones that were agreed, and it makes whoever changes them say so in the same commit. Tasks 3 and 4 add a job each to the workflow and give the new value of `CHECKS`.
 
+It has one limit that no test can lift: it runs inside the workflow it watches. A change that keeps the suite from running on a pull request keeps this test from running there too. Such a change shows on the push to `master` that follows the merge, where the suite runs again, and wherever the suite is run by hand. Requiring the checks on `master` would close that gap, and is a setting of the repository, which is the owner's.
+
 - [ ] **Step 2: Run it to see it fail**
 
 Run: `python -m unittest tests.test_workflows -v`
@@ -472,7 +474,7 @@ git add .github/workflows/ci.yml tests/test_workflows.py README.md
 git commit -m "Run the suite and the packaged check on every pull request"
 ```
 
-**Amended after the task review, twice.** The README named the removed workflow in one sentence, which Step 4 now corrects. The concurrency group now includes the event, because the weekly run and a push to `master` share a ref: the weekly run, which skips these jobs, could have cancelled the checks of a push. And the test changed twice. The one first given here only looked for a workflow that mentions pull requests. Its replacement pinned the trigger, the commands, both systems and the only condition a job may carry, and the next review still thinned the checks out: with a filter behind a comment, a condition on a step, a system excluded from the matrix, and a matrix no longer used. As with the guard of Task 1, looking for each way of going wrong does not end. The test above pins the whole file instead, apart from the versions of the pinned actions, which Dependabot moves every week.
+**Amended after the task review, twice.** The README named the removed workflow in one sentence, which Step 4 now corrects. The concurrency group now includes the event, because the weekly run and a push to `master` share a ref: the weekly run, which skips these jobs, could have cancelled the checks of a push. And the test changed twice. The one first given here only looked for a workflow that mentions pull requests. Its replacement pinned the trigger, the commands, both systems and the only condition a job may carry, and the next review still thinned the checks out: with a filter behind a comment, a condition on a step, a system excluded from the matrix, and a matrix no longer used. As with the guard of Task 1, looking for each way of going wrong does not end. The test above pins the whole file instead, apart from the pins of its actions, which Dependabot moves every week. The review of that last version found its second sentence too narrow, "a newer release of a pinned action": any other pin of the same action passes, an older one included, and a test that reads text cannot tell them apart. Task 3 corrects the sentence.
 
 - [ ] **Step 7: See it run (the controller does this)**
 
@@ -567,7 +569,7 @@ In `.github/workflows/ci.yml`, after the `packaged` job (at the end of the file,
         run: '"$RUNNER_TEMP/gitleaks" git --no-banner --redact --config .gitleaks.toml --log-opts="--all" .'
 ```
 
-The workflow changed on purpose, so in `tests/test_workflows.py` the value of `CHECKS` becomes `7ef3496747efb2bef5c868208d69a973f30cb9f41976578ee7d239ad344a09a3`.
+The workflow changed on purpose, so in `tests/test_workflows.py` the value of `CHECKS` becomes `7ef3496747efb2bef5c868208d69a973f30cb9f41976578ee7d239ad344a09a3`. In the docstring of the test under it, "A newer release of a pinned action does not count" becomes "Another pin of the same action does not count".
 
 - [ ] **Step 3: Run the scanner here**
 
@@ -687,7 +689,7 @@ All four jobs exist now, so the README can describe them.
 
 In "Updates and builds", after the code block with `python -m unittest discover -s tests -v`, add this paragraph:
 
-"Every pull request runs the `Checks` workflow: the suite on Linux with warnings as errors, the packaged check below on Windows and macOS, a scan of the whole history for secrets, and an audit of the pinned dependencies. `tests/test_workflows.py` keeps the workflows themselves to the rules: every action pinned to a commit, a read-only token unless a job says otherwise, and no secret within reach of a pull request. It also fails when `Checks` itself changes, until the digest it holds is changed in the same commit; a newer release of a pinned action is the one change that needs no such step."
+"Every pull request runs the `Checks` workflow: the suite on Linux with warnings as errors, the packaged check below on Windows and macOS, a scan of the whole history for secrets, and an audit of the pinned dependencies. `tests/test_workflows.py` keeps the workflows themselves to the rules: every action pinned to a commit, a read-only token unless a job says otherwise, and no secret within reach of a pull request. It also fails when `Checks` itself changes, until the digest it holds is changed in the same commit; another pin of an action it already uses is the one change that needs no such step, so that Dependabot's proposals pass."
 
 In "Browser and build checks", the last paragraph ends with "Review dependency changes before rebuilding." Add after it: "`requirements-audit.txt` pins the auditor that the `Checks` workflow runs over every requirements file, and is refreshed the same way."
 
