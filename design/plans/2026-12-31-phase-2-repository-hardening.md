@@ -1,0 +1,597 @@
+# Phase 2: Repository Hardening Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Every change to this public repository passes the same checks before it can reach `master`: the suite, the packaged application on Windows and macOS, a scan of the whole history for secrets and an audit of the pinned dependencies; and every workflow is pinned and limited the way section 10 of the design asks.
+
+**Architecture:** One workflow, `Checks`, runs on every pull request, on every push to `master`, weekly, and on the test branches the owner already uses. It has four jobs that share nothing. A test in the suite reads the workflow files and fails when one of them breaks the publication rules, so the rules cannot wear off unnoticed. Settings that only the owner of the repository can change are not touched: the plan ends with a checklist for them.
+
+**Tech Stack:** GitHub Actions; Python 3.11 `unittest`; gitleaks 8.30.1 (a pinned release binary, checked by its SHA-256); pip-audit (pinned with hashes, compiled with `uv`); Dependabot for the pinned actions.
+
+**Spec:** `design/2026-12-30-sincronizacion-y-acceso-de-emergencia.md`, section 10 ("Publicación: repositorio público, sin secretos"), with section 2 ("Lo que sería un fracaso aunque funcione") and section 11. The pending lists for this phase are in `design/2026-12-30-decisiones-fase-1a.md` and `design/2026-12-31-decisiones-fase-1b.md`, section 6.
+
+## Where the repository stands (measured on 2026-12-31)
+
+| What | Found |
+|---|---|
+| Visibility | Public, no forks, default branch `master`, not protected, no rulesets |
+| Workflows | `build-windows-exe.yml`, `migration.yml`, `release-windows-exe.yml`, `test-installers.yml` |
+| Actions pinned to a commit | Only in `test-installers.yml`. The other three use moving tags (`@v4`, `@v5`, `@v2`), two of them from third parties in the release workflow |
+| Workflow permissions | `build-windows-exe.yml` and `release-windows-exe.yml` have no top-level `permissions`, so their jobs get the repository's default token |
+| Checks on a pull request | None. No workflow has a `pull_request` trigger |
+| Windows and macOS | `migration.yml` passed on both for commit `4785470` (137 tests and both PASS lines on each; 4 min 52 s and 3 min 52 s) |
+| Secret detection | No configuration in the repository. The state of GitHub's own scanning cannot be read with the access this work has |
+| Secrets in the history | A pattern search of every commit of `master` and of the working branch found no key material, token or data file. No scanner has been run yet |
+| Dependencies | `requirements.txt`, `requirements-build.txt` and `tests/browser.txt` are pinned with hashes. pip-audit 2.10.1 reports no known vulnerability in any of them |
+| Personal data in files | None found. `gmail.com` appears only as a placeholder for a site name |
+| Personal data in commit metadata | 9 of the 16 commits of `master` carry, as author and committer, an e-mail address that is not a GitHub no-reply address. One commit message has a co-author line. None of `master`'s commits is signed |
+| Account names in files | The name of the code-signing account and of its certificate profile, in `release-windows-exe.yml` and `installers/windows.ps1`; a bundle identifier derived from the owner's account name, in `installers/build.py` |
+| `SECURITY.md` | Absent |
+
+## Global Constraints
+
+- Nothing under `src/`, `web/` or `installers/` changes. The version string stays `1.2.2-dev`. `requirements.txt`, `requirements-build.txt` and `tests/browser.txt` are not regenerated.
+- The application gets no new dependency. A tool that only the checks use is pinned: Python packages with hashes in a generated requirements file, actions by full commit, a downloaded binary by its SHA-256.
+- Every `uses:` in a workflow names a full 40-character commit, followed by a comment with the version: `uses: owner/action@<commit> # v1.2.3`.
+- Every workflow has, at top level, exactly `permissions:` with `contents: read`. A job that needs more says so itself. Every `actions/checkout` step sets `persist-credentials: false`.
+- No workflow uses `pull_request_target`. A workflow that runs on `pull_request` references no secret.
+- No file and no commit message carries an e-mail address, an account identifier of a service, a personal domain or a token. `SECURITY.md` gives no e-mail address.
+- Test data is fictitious: `example.invalid`, no personal names, domains, e-mails or account identifiers.
+- Public documents (`README.md`, `SECURITY.md`) are in English. Notes for the owner are in Spanish, under `design/`.
+- The suite keeps passing: 137 tests in the copy that `tests/run_native.py` makes, and the same plus the new guard tests from the repository root.
+- Repository settings on GitHub are not changed by this plan.
+- Commit messages are a subject and, if useful, a short body. The owner asked that they carry no `Co-Authored-By:` line, no model name and no session link.
+
+## Review Focus
+
+1. **A pull request from a fork.** It must run the checks with a read-only token and reach no secret. `Checks` uses `pull_request`, references no secret, and the guard test of Task 2 pins both.
+2. **An action or a tool that changes upstream under the same tag.** A moving tag would run new code with this repository's token. Every action is pinned to a commit (guard test, Task 1) and the scanner's archive is checked against a SHA-256 before it runs (Task 3).
+3. **A scanner that reports nothing because of its own configuration.** An allowlist that is too wide turns the scan into a formality. The `secrets` job first makes a throwaway key inside the runner and fails unless the scanner, with this repository's configuration, reports it (Task 3).
+4. **A dependency that becomes vulnerable while nothing here changes.** No pull request would trigger the audit. `Checks` also runs weekly (Task 2), and the audit covers every pinned requirements file, its own included (Task 4).
+5. **A workflow added later.** Someone adds a workflow with a moving tag or wide permissions. The guard test reads every file in `.github/workflows/`, so the new file fails the suite until it conforms (Task 1).
+
+## What this plan leaves out
+
+- **Rewriting the history of `master`.** See "Decisions that are the owner's". It is destructive and changes the base of every branch, so it gets its own short plan if the owner asks for it.
+- **Repository settings:** branch protection, secret scanning and push protection, private vulnerability reporting, Dependabot alerts. Only the owner can change them. The plan's author writes the checklist at the end (Spanish, under `design/`), with a command that verifies each one afterwards.
+- **The release path and code signing.** `release-windows-exe.yml` is pinned and limited here and otherwise left as it is. Its download of the signing client is still unpinned and unverified, and signing failed twice in December; both belong to the repair of the release path, which only the owner can run.
+- **What has no code yet:** the lock file of the JavaScript part, the deployment workflow with manual approval, the content security policy of the web app, the guide to deploy an instance, the part of the threat model that is about synchronisation, and two-step verification on the owner's Cloudflare account. They come with phases 3, 5 and 7.
+- **Proof of three pins.** `Checks` runs `actions/checkout` and `actions/setup-python` at their pinned commits. `actions/upload-artifact` first runs at its pin on the first push to `master`, and `actions/download-artifact`, `azure/login` and `softprops/action-gh-release` only in a release. Their commits were resolved from the tags; nothing in this plan runs them.
+- **Release readiness of the application** (the reason shown when a profile cannot be read at start-up, stale staged copies, the version number): listed in the decision log of phase 1B, not part of repository hardening.
+
+## Decisions that are the owner's
+
+The plan proceeds with the default of each; none of them blocks a task.
+
+| | Decision | Default in this plan | What the plan's author recommends |
+|---|---|---|---|
+| D1 | Rewrite `master` so that every commit carries a GitHub no-reply address, and the one co-author line goes | Not done | Do it, now: the design's own list of failures includes a personal address in the repository, there are no forks, and `master` has 16 commits. It means a forced push of `master` and of four tags, new hashes for every commit, and a rebase of the working branch. It must happen before `master` is protected against forced pushes |
+| D2 | The names of the signing account and of its certificate profile stay in two files | They stay | Leave them: they are not secrets, the account name equals the public name of the repository's owner, and both are already in the public history. The rule from now on: an account identifier of a service (a Cloudflare account, a zone) never enters a file |
+| D3 | The bundle identifier `dev.mondragon.securepass.lab` of the macOS test build | It stays | Leave it for the test build; choose a neutral one when a macOS release is prepared |
+| D4 | Verifying the workflows needs throwaway branches named `test/securepass-migration-*` to be pushed and deleted | Assumed with the approval of this plan | — |
+
+## File Structure
+
+| File | Responsibility |
+|---|---|
+| `tests/test_workflows.py` (new) | The publication rules of the workflows, as tests |
+| `.github/workflows/ci.yml` (replaces `migration.yml`) | The `Checks` workflow: `suite`, `packaged`, `secrets`, `audit` |
+| `.github/workflows/build-windows-exe.yml`, `release-windows-exe.yml` | Pinned and limited; otherwise unchanged |
+| `.gitleaks.toml` (new) | What the secret scanner may ignore, and why |
+| `requirements-audit.in`, `requirements-audit.txt` (new) | The pinned auditor |
+| `.github/dependabot.yml` (new) | Weekly updates of the pinned actions |
+| `SECURITY.md` (new), `README.md` | How to report a vulnerability, what is protected, what is not |
+
+The commits each action is pinned to were resolved on 2026-12-31 with `git ls-remote`:
+
+| Action | Commit | Version |
+|---|---|---|
+| `actions/checkout` | `11d5960a326750d5838078e36cf38b85af677262` | v4.4.0 |
+| `actions/setup-python` | `a26af69be951a213d495a4c3e4e4022e16d87065` | v5.6.0 |
+| `actions/upload-artifact` | `ea165f8d65b6e75b540449e92b4886f43607fa02` | v4.6.2 |
+| `actions/download-artifact` | `d3f86a106a0bac45b974a628896c90dbdf5c8093` | v4.3.0 |
+| `azure/login` | `514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2` | v2.3.2 |
+| `softprops/action-gh-release` | `3bb12739c298aeb8a4eeaf626c5b8d85266b0e65` | v2.6.2 |
+
+Before using one, resolve it again and compare:
+
+```bash
+git ls-remote https://github.com/actions/checkout refs/tags/v4 'refs/tags/v4^{}'
+```
+
+The commit is the line that ends in `^{}` when there is one, else the only line. If a tag has moved since, use the commit it points at now, find its version with `git ls-remote --tags https://github.com/<owner>/<action> | grep <commit>`, and say so in the report.
+
+---
+
+### Task 1: A test that guards the workflows, and the existing workflows made to pass it
+
+**Files:**
+- Create: `tests/test_workflows.py`
+- Modify: `.github/workflows/build-windows-exe.yml`, `.github/workflows/migration.yml`, `.github/workflows/release-windows-exe.yml`
+- Read only: `.github/workflows/test-installers.yml` (it already conforms)
+
+**Interfaces:**
+- Produces: the class `Workflows` in `tests/test_workflows.py`, to which Task 2 adds one test. The file is not added to `INPUTS` of `tests/run_native.py`: the copy that script makes holds no workflows.
+
+- [ ] **Step 1: Write the failing tests**
+
+`tests/test_workflows.py`:
+
+```python
+"""The workflows of this repository keep to its publication rules."""
+from pathlib import Path
+import re
+import unittest
+
+WORKFLOWS = sorted((Path(__file__).resolve().parents[1] / ".github" / "workflows").glob("*.yml"))
+USES = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)(.*)$")
+
+
+class Workflows(unittest.TestCase):
+    def lines(self):
+        for path in WORKFLOWS:
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                yield path.name, number, line
+
+    def test_every_action_is_pinned_to_a_commit_and_names_its_version(self):
+        found = 0
+        for name, number, line in self.lines():
+            match = USES.match(line)
+            if not match or match.group(1).startswith("./"):
+                continue
+            found += 1
+            with self.subTest(workflow=name, line=number):
+                self.assertRegex(match.group(1), r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
+                self.assertRegex(match.group(2), r"^\s+# v\d+(\.\d+)*$")
+        self.assertGreater(found, 0)
+
+    def test_every_workflow_starts_from_a_read_only_token(self):
+        self.assertTrue(WORKFLOWS)
+        for path in WORKFLOWS:
+            with self.subTest(workflow=path.name):
+                self.assertRegex(path.read_text(encoding="utf-8"), r"(?m)^permissions:\n  contents: read\n(?! )")
+
+    def test_no_workflow_runs_code_from_a_fork_with_secrets(self):
+        for name, number, line in self.lines():
+            with self.subTest(workflow=name, line=number):
+                self.assertNotIn("pull_request_target", line)
+
+    def test_no_checkout_leaves_its_token_in_the_working_copy(self):
+        for path in WORKFLOWS:
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(workflow=path.name):
+                self.assertEqual(len(re.findall(r"persist-credentials:\s*false", text)),
+                                 len(re.findall(r"uses:\s*actions/checkout@", text)))
+
+
+if __name__ == "__main__":
+    unittest.main()
+```
+
+- [ ] **Step 2: Run them to see them fail**
+
+Run: `python -m unittest tests.test_workflows -v`
+Expected: three of the four fail. The pin test fails for every `uses:` of `build-windows-exe.yml`, `migration.yml` and `release-windows-exe.yml`; the token test for `build-windows-exe.yml` and `release-windows-exe.yml`; the checkout test for `build-windows-exe.yml` and `release-windows-exe.yml`. Nothing fails for `test-installers.yml`. If something does, stop and report it.
+
+- [ ] **Step 3: Make the three workflows conform**
+
+In `build-windows-exe.yml`, `migration.yml` and `release-windows-exe.yml`:
+
+- Replace every `uses: <action>@v<N>` with the commit and version of the table above, in the form `uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0`.
+- Give `build-windows-exe.yml` and `release-windows-exe.yml` a top-level block, after `on:` and before `jobs:`:
+
+  ```yaml
+  permissions:
+    contents: read
+  ```
+
+  The `release` job of `release-windows-exe.yml` keeps its own `permissions:` with `contents: write`.
+- Give every `actions/checkout` step `persist-credentials: false` under `with:` (one in `build-windows-exe.yml`, three in `release-windows-exe.yml`; `migration.yml` has it).
+
+Change nothing else in these files: no step is added, removed or reordered.
+
+- [ ] **Step 4: Run the tests and the suite**
+
+Run: `python -m unittest tests.test_workflows -v`
+Expected: 4 tests, OK.
+
+Run: `python -W error -m unittest discover -s tests -v`
+Expected: 141 tests, OK.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add tests/test_workflows.py .github/workflows/build-windows-exe.yml .github/workflows/migration.yml .github/workflows/release-windows-exe.yml
+git commit -m "Pin every action to a commit and start every workflow from a read-only token"
+```
+
+---
+
+### Task 2: Checks on every pull request
+
+**Files:**
+- Create: `.github/workflows/ci.yml` (with `git mv` from `.github/workflows/migration.yml`)
+- Modify: `tests/test_workflows.py`
+
+**Interfaces:**
+- Produces: the workflow `Checks` with the jobs `suite` ("Suite on Linux") and `packaged` ("Packaged app on windows-latest", "Packaged app on macos-latest"). Tasks 3 and 4 add the jobs `secrets` and `audit` to the same file. The names in quotes are what the owner will require on `master`.
+
+- [ ] **Step 1: Add the failing test**
+
+In `tests/test_workflows.py`, in `Workflows`:
+
+```python
+    def test_what_runs_on_a_pull_request_reaches_no_secret(self):
+        checked = 0
+        for path in WORKFLOWS:
+            text = path.read_text(encoding="utf-8")
+            if re.search(r"(?m)^  pull_request:", text):
+                checked += 1
+                with self.subTest(workflow=path.name):
+                    self.assertNotIn("secrets.", text)
+        self.assertGreater(checked, 0)
+```
+
+- [ ] **Step 2: Run it to see it fail**
+
+Run: `python -m unittest tests.test_workflows -v`
+Expected: the new test fails with `0 not greater than 0` (no workflow runs on a pull request yet).
+
+- [ ] **Step 3: Replace `migration.yml` with `ci.yml`**
+
+```bash
+git mv .github/workflows/migration.yml .github/workflows/ci.yml
+```
+
+`.github/workflows/ci.yml`, whole file:
+
+```yaml
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [master, 'test/securepass-migration-*', 'test/securepass-security-*']
+  schedule:
+    # Weekly: a dependency can become vulnerable while nothing changes here.
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  suite:
+    name: Suite on Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.11'
+      - name: Install the pinned dependencies
+        run: python -m pip install --disable-pip-version-check --no-input --require-hashes -r requirements.txt
+      - name: Run the whole suite with warnings as errors
+        run: python -W error -m unittest discover -s tests -v
+
+  packaged:
+    name: Packaged app on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.11'
+      - name: Test migration, interrupted writes, restoration and browser controls in the packaged app
+        run: python tests/run_native.py --browser
+```
+
+- [ ] **Step 4: Run the tests and the suite**
+
+Run: `python -m unittest tests.test_workflows -v`
+Expected: 5 tests, OK.
+
+Run: `python -W error -m unittest discover -s tests -v`
+Expected: 142 tests, OK.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add .github/workflows/ci.yml tests/test_workflows.py
+git commit -m "Run the suite and the packaged check on every pull request"
+```
+
+- [ ] **Step 6: See it run (the controller does this)**
+
+Push the commit as a throwaway branch `test/securepass-migration-checks-1` and read the run of `Checks`.
+Expected: `Suite on Linux` succeeds with 142 tests; `Packaged app on windows-latest` and `Packaged app on macos-latest` succeed, each with 137 tests and both PASS lines. Delete the throwaway branch afterwards.
+
+If `Suite on Linux` fails for a reason that is about the runner and not about the code (a missing system library, for instance), stop and report it with the log lines: the fix is a decision, not a guess.
+
+---
+
+### Task 3: No secret in the history, checked on every change
+
+**Files:**
+- Create: `.gitleaks.toml`
+- Modify: `.github/workflows/ci.yml`
+
+**Interfaces:**
+- Consumes: the workflow of Task 2.
+- Produces: the job `secrets` ("No secrets in the history").
+
+gitleaks cannot be downloaded in the environment this plan was written in, so its first run is the run of the job. The release and the digest below were read from the project's release page on 2026-12-31: `gitleaks_8.30.1_linux_x64.tar.gz`, SHA-256 `551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb`. From 8.19 on the command is `gitleaks git`; from 8.25 on a global allowlist is written `[[allowlists]]`.
+
+- [ ] **Step 1: Write the configuration**
+
+`.gitleaks.toml`, whole file:
+
+```toml
+# What the secret scanner of the Checks workflow reads.
+# The default rules of the pinned gitleaks release apply. An entry below only takes something out,
+# and says why. A path is matched as a regular expression against the path inside the repository.
+title = "SecurePass"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Keys, passphrases and passwords published on purpose: the shared test vectors of the VAULT4 format"
+paths = ['''^tests/vectors/vault4\.json$''']
+```
+
+- [ ] **Step 2: Add the job**
+
+In `.github/workflows/ci.yml`, after the `packaged` job:
+
+```yaml
+  secrets:
+    name: No secrets in the history
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Fetch the pinned scanner and check its digest
+        run: |
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  ${RUNNER_TEMP}/gitleaks.tar.gz" | sha256sum --check --strict
+          tar --extract --gzip --file "$RUNNER_TEMP/gitleaks.tar.gz" --directory "$RUNNER_TEMP" gitleaks
+      - name: Prove that the scanner, with this configuration, reports a planted key
+        run: |
+          planted="$RUNNER_TEMP/planted"
+          git init --quiet "$planted"
+          openssl genrsa -out "$planted/throwaway.pem" 2048 2>/dev/null
+          git -C "$planted" add throwaway.pem
+          git -C "$planted" -c user.name=check -c user.email=check@example.invalid commit --quiet \
+            --message "A key made for this check and thrown away with the runner"
+          if "$RUNNER_TEMP/gitleaks" git --no-banner --redact --config .gitleaks.toml "$planted"; then
+            echo "The scanner did not report a planted private key."
+            exit 1
+          fi
+      - name: Scan every commit that was fetched
+        run: '"$RUNNER_TEMP/gitleaks" git --no-banner --redact --config .gitleaks.toml --log-opts="--all" .'
+```
+
+- [ ] **Step 3: Run the guard tests and the suite**
+
+Run: `python -W error -m unittest discover -s tests -v`
+Expected: 142 tests, OK.
+
+- [ ] **Step 4: Commit**
+
+```bash
+git add .gitleaks.toml .github/workflows/ci.yml
+git commit -m "Scan the whole history for secrets on every change"
+```
+
+- [ ] **Step 5: See it run, and settle what it finds (the controller does this, with the implementer)**
+
+Push the commit as `test/securepass-migration-checks-2` and read the log of `No secrets in the history`.
+Expected: the digest check prints `OK`; the planted-key step ends with the scanner's report of one leak and the step succeeding; the last step prints that no leaks were found.
+
+If the last step reports findings, each one is settled by this rule, in order:
+
+1. A real credential, or anything whose nature is not certain: **stop**. Nothing else is done until the owner has been told which file, which commit and which rule, without the value. A real credential is revoked first; removing it from the history comes second.
+2. Test data in `tests/` that exists to be public (a key or a passphrase written into a test): add one `[[allowlists]]` entry with the exact path as a regular expression and a `description` that says what the data is. Never allowlist a directory, a rule for the whole repository, or anything under `src/`, `web/` or `.github/`.
+
+Amend the configuration, commit ("Allow the scanner the published test data of <file>"), push the next throwaway branch and read the run again, until the last step reports no leaks. Record every finding and its settlement in the report. Delete the throwaway branches afterwards.
+
+---
+
+### Task 4: An audit of the pinned dependencies, and updates for the pinned actions
+
+**Files:**
+- Create: `requirements-audit.in`, `requirements-audit.txt`, `.github/dependabot.yml`
+- Modify: `.github/workflows/ci.yml`, `README.md`
+
+**Interfaces:**
+- Consumes: the workflow of Task 2.
+- Produces: the job `audit` ("Dependencies without known vulnerabilities").
+
+- [ ] **Step 1: Pin the auditor**
+
+`requirements-audit.in`, whole file:
+
+```
+pip-audit>=2.10
+```
+
+Generate the pinned file with the command the other requirements files were made with:
+
+```bash
+uv pip compile requirements-audit.in --python-version 3.11 --universal --generate-hashes -o requirements-audit.txt
+```
+
+Expected: `requirements-audit.txt` begins with the two comment lines that name this command, and every requirement in it carries `--hash=sha256:` lines.
+
+- [ ] **Step 2: See the audit pass here**
+
+```bash
+python -m venv /tmp/audit && /tmp/audit/bin/python -m pip install --disable-pip-version-check --no-input --require-hashes -r requirements-audit.txt
+/tmp/audit/bin/python -m pip_audit --require-hashes --disable-pip -r requirements.txt -r requirements-build.txt -r tests/browser.txt -r requirements-audit.txt
+```
+
+Expected: `No known vulnerabilities found`. If it names a vulnerability, stop and report the package, the installed version and the advisory: which version to move to is a decision.
+
+- [ ] **Step 3: Add the job**
+
+In `.github/workflows/ci.yml`, after the `secrets` job:
+
+```yaml
+  audit:
+    name: Dependencies without known vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.11'
+      - name: Install the pinned auditor
+        run: python -m pip install --disable-pip-version-check --no-input --require-hashes -r requirements-audit.txt
+      - name: Audit every pinned requirements file
+        run: >-
+          python -m pip_audit --require-hashes --disable-pip
+          -r requirements.txt -r requirements-build.txt -r tests/browser.txt -r requirements-audit.txt
+```
+
+- [ ] **Step 4: Let Dependabot propose updates of the pinned actions**
+
+`.github/dependabot.yml`, whole file:
+
+```yaml
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+```
+
+- [ ] **Step 5: Update the README**
+
+All four jobs exist now, so the README can describe them.
+
+In "Updates and builds", after the code block with `python -m unittest discover -s tests -v`, add this paragraph:
+
+"Every pull request runs the `Checks` workflow: the suite on Linux with warnings as errors, the packaged check below on Windows and macOS, a scan of the whole history for secrets, and an audit of the pinned dependencies. `tests/test_workflows.py` keeps the workflows themselves to the rules: every action pinned to a commit, a read-only token unless a job says otherwise, and no secret within reach of a pull request."
+
+In "Browser and build checks", the last paragraph ends with "Review dependency changes before rebuilding." Add after it: "`requirements-audit.txt` pins the auditor that the `Checks` workflow runs over every requirements file, and is refreshed the same way."
+
+- [ ] **Step 6: Run the suite**
+
+Run: `python -W error -m unittest discover -s tests -v`
+Expected: 142 tests, OK.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add requirements-audit.in requirements-audit.txt .github/dependabot.yml .github/workflows/ci.yml README.md
+git commit -m "Audit the pinned dependencies on every change and every week"
+```
+
+- [ ] **Step 8: See it run (the controller does this)**
+
+Push the commit as `test/securepass-migration-checks-3` and read the run.
+Expected: all five checks succeed: `Suite on Linux`, `Packaged app on windows-latest`, `Packaged app on macos-latest`, `No secrets in the history`, `Dependencies without known vulnerabilities`. Delete the throwaway branch afterwards.
+
+---
+
+### Task 5: A security policy
+
+**Files:**
+- Create: `SECURITY.md`
+- Modify: `README.md`
+
+**Interfaces:**
+- Consumes: nothing from the other tasks.
+- Produces: the document the owner's checklist points to when private vulnerability reporting is enabled.
+
+Every sentence of `SECURITY.md` has to be true of the application as it is at this commit. Check each row of its table against the code and against "Security boundaries" in the README before committing, and report any sentence you could not confirm instead of softening it.
+
+- [ ] **Step 1: Write `SECURITY.md`**
+
+Whole file:
+
+```markdown
+# Security policy
+
+SecurePass is a personal project maintained in spare time. Reports are read. There is no guaranteed response time and no bounty.
+
+## Reporting a vulnerability
+
+Use GitHub's private reporting: open the **Security** tab of this repository and choose **Report a vulnerability**.
+
+Please do not open a public issue for something that could put a vault at risk. Do not include real passwords, passphrases or vault files in a report: a synthetic vault that shows the problem is enough.
+
+## Supported versions
+
+Only the latest release and the `master` branch receive fixes.
+
+## What SecurePass protects, and from what
+
+SecurePass is a local application. It has no network features: its web interface is served to the same computer only.
+
+| Situation | What stops it |
+|---|---|
+| Someone copies the vault file | The entries are encrypted with AES-256-GCM under a random 256-bit vault key. The passphrase opens that key through Argon2id (64 MiB, 3 passes), so every guess is expensive. `design/vault4-format.md` describes the format exactly. |
+| Someone alters the vault file | A change to the header or to the entries is detected when the vault is opened, and nothing is shown. |
+| Someone puts an older copy of the vault in its place while the app is unlocked | The session notices, writes nothing and locks. |
+| Another program on the computer calls the local web interface | It checks the Host and the origin of every request, needs a token that only the unlocked page holds, and the page locks after 30 seconds without activity and after 15 minutes in any case. |
+| Someone learned an old passphrase and kept an old copy of the file | When the passphrase is changed, the app asks whether it may be known and can replace the vault key. The old copy then opens nothing that is written later. |
+
+## What it does not protect from
+
+- A compromised operating system, a malicious browser extension, or any process with access to your account while the vault is unlocked. Python cannot guarantee that a key is erased from memory.
+- A passphrase that can be guessed. The rule is 15 to 256 characters; nothing makes a guessable passphrase safe once the file has been copied.
+- An older, valid copy of the vault put in its place while the app is closed. It opens with its passphrase: the app does not yet remember the newest file it has seen.
+- The loss of the passphrase. There is no reset and no recovery.
+- A build you did not verify. Install only from a release whose signature and publisher you checked, as the README describes.
+
+"Security boundaries" in the README lists these limits in more detail.
+
+## Designed, not built
+
+Synchronisation between devices and an emergency access code are designed (see `design/`, in Spanish) and not built. Their part of the threat model will be added here when they ship.
+```
+
+- [ ] **Step 2: Point to it from the README**
+
+At the end of "Security boundaries", add a line of its own: "How to report a vulnerability, and what is and is not protected, is in [SECURITY.md](SECURITY.md)."
+
+- [ ] **Step 3: Run the suite**
+
+Run: `python -W error -m unittest discover -s tests -v`
+Expected: 142 tests, OK.
+
+- [ ] **Step 4: Commit**
+
+```bash
+git add SECURITY.md README.md
+git commit -m "Add a security policy: how to report, what is protected and what is not"
+```
