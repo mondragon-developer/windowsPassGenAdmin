@@ -37,7 +37,7 @@
 - No workflow uses `pull_request_target` or `workflow_run`. A workflow that runs on pull requests references no secret; the guard test reads this strictly, and refuses the word `secrets` anywhere in such a file.
 - No workflow uses a local action (`uses: ./…`): nothing would check what it runs.
 - A change to `.github/workflows/ci.yml`, other than another pin of an action it already uses, changes its digest in `tests/test_workflows.py` in the same commit. From Task 3 on the same holds for `.gitleaks.toml` and `tests/history_scan.py`, and from Task 4 on for `tests/dependency_audit.py`.
-- No file and no commit message carries an e-mail address, an account identifier of a service, a personal domain or a token. `SECURITY.md` gives no e-mail address. From Task 6 on the scan holds part of this by itself: what commits and tags say is read for tokens and keys as the files are, and an author, committer or tagger address has to be a no-reply address. An address inside a file is still for the reader of a change to catch, because no rule of the scanner knows one.
+- No file and no commit message carries an e-mail address, an account identifier of a service, a personal domain or a token. `SECURITY.md` gives no e-mail address. From Task 6 on the scan holds part of this by itself: what commits and tags say is read for tokens and keys as the files are, and an author, committer or tagger address has to be a no-reply address. An address written inside a file, or in what a commit says, is still for the reader of a change to catch, because no rule of the scanner knows one.
 - Test data is fictitious: `example.invalid`, no personal names, domains, e-mails or account identifiers.
 - Public documents (`README.md`, `SECURITY.md`) are in English. Notes for the owner are in Spanish, under `design/`.
 - The suite keeps passing: 137 tests in the copy that `tests/run_native.py` makes, and the same plus the new guard tests from the repository root.
@@ -1558,11 +1558,13 @@ Smaller things, taken in the same round:
 - A new test makes the second list of a package pinned at two versions count. Asking about the first list alone used to pass every test.
 - When git refuses, the scan script ends with what git said, in place of a traceback that hid it.
 - The tripwire left out anything that ends like a pin, on any line of the files it reads. It now leaves out the pin of a `uses:` line and nothing else, in a function with a test of its own. No digest changes by this.
-- The download of the scanner is tried again when the connection fails.
+- The download of the scanner is tried again after a timeout or a passing error of the server.
 - `SECURITY.md` gave one way to report, a button that is there only while a setting of the repository is on. It now says what to do when the button is missing.
 - The README said "the two `.in` files". There are four.
 
-Left as they are, and listed for the owner in the decision log of this phase: `[skip ci]` in a commit message stops `Checks`, and nothing notices; the weekly run is not a dependable alarm by itself; there is no way to accept an advisory that has no fix yet; a test file that a later phase adds and does not list in `INPUTS` of `tests/run_native.py` never runs on Windows or macOS; any count of commits above zero passes for the scan of the files; `test-installers.yml` names a commit that only the old history holds; nothing proposes a newer scanner or auditor.
+Left as they are, and listed for the owner in the decision log of this phase: `[skip ci]` in a commit message stops `Checks`, and nothing notices; the weekly run is not a dependable alarm by itself; there is no way to accept an advisory that has no fix yet; a test file that a later phase adds and does not list in `INPUTS` of `tests/run_native.py` never runs on Windows or macOS; any count of commits above zero passes for the scan of the files; `test-installers.yml` names a commit that only the old history holds; nothing proposes a newer scanner or auditor; and the scanner passes over some files because of their names, whatever they hold, which is the subject of the next paragraph.
+
+**Amended after its re-review.** The one re-review of this round confirmed each of its fifteen points, and found that the round's own new sentences said too much. The README said that the scanner reads every file of every commit, and the first lines of the script that what the scanner does not read is read for it. Neither was true. The scanner passes over a file because of its name, whatever the file holds: a token and a key in a `package-lock.json`, in an `.svg` or in a `.pdf` ended in `No secret in the history.` The limit is older than this round and Task 3 names it; the sentences were new. Measured with a key planted at each of the 72 paths that the commits of every ref hold: it is reported at 69 of them, and not at `.gitleaks.toml`, at the test vectors that it exempts, and at one icon. The sentences are corrected in the files given below, and the first lines of the script now say what is left unread. The mechanism is not changed in this round, which has no review left. Planting a key at every path the history holds, so that every file passed over by its name has to be listed, is the first task of the next phase, which is also the one that brings a JavaScript lock file. Two smaller sentences were corrected with these: the rule about addresses looks at the author, committer and tagger address of the commits on the way to the one being checked, and not at an address written in what a commit says; and `curl --retry` tries again after a timeout or a passing error of the server, not after a refused connection. In the repository this task is two commits: the fixes, and then these corrections of words.
 
 - [ ] **Step 1: Replace the scan script and its tests**
 
@@ -1577,7 +1579,8 @@ Left to itself the scanner fails open: it ends in success when git could not be 
 look at what a merge commit adds or at a file that git was told not to show, a comment on a line
 makes it look away, and any failure of its own passes for a finding. It also reads the files of the
 commits and nothing else, and of those only the ones written as text it can read. So nothing here
-takes its word, and what it does not read is read for it.
+takes its word, and most of what it does not read is read for it. The last lines of this note say
+what is left unread.
 
 A run counts only when it shows what it must. First the scanner is given a throwaway repository
 with a block shaped like a private key in every directory this repository has, one more that only a
@@ -1588,8 +1591,17 @@ times without a finding, without an error, and having read what it was given.
 
 Two things that no rule of the scanner covers are checked here. Every file of every commit has to
 be UTF-8 text, which is all the scanner is sure to read, unless it is listed in BINARY. And no
-commit on the way to this one, and no tag on one of them, may carry an address that is not a
-no-reply address.
+commit on the way to this one, and no tag on one of them, may have an author, committer or tagger
+address that is not a no-reply address.
+
+What is left unread. The scanner's own rules pass over a file because of its name, whatever it
+holds: among them the lock files of npm, yarn, pnpm, Pipenv and Poetry, images such as PNG, JPEG
+and SVG, fonts, PDF and Word documents, `.bin` files, `go.sum`, what stands under `node_modules`,
+a few libraries by name, such as jQuery, and its own configuration. On 2026-12-31 that was three
+of the files this repository had ever held: `.gitleaks.toml`, the test vectors that it exempts on
+purpose, and one icon. The planted files have a name of their own, so the proof does not show which
+names are passed over. And an address written in a file, or in what a commit says, is not looked
+for: only the three addresses that git keeps for a commit and a tag are.
 """
 import json
 import os
@@ -2278,7 +2290,7 @@ Replace
 with
 
 ```python
-        "tests/history_scan.py": "ea9f94318c350a82ab2df5ca2a8e1f111644b0636baecadc887d77d77718a4c6",
+        "tests/history_scan.py": "08efb56f72a582f94abc6de4178317b973d26409b6cb118c520f1fff38704a03",
         "tests/dependency_audit.py": "3df944948a4ae622ba92bdfb92c8ad7411f753569ce9f38bf7eaee535fb985cd",
 ```
 
@@ -2358,7 +2370,7 @@ which first proves the scanner on planted keys; with gitleaks installed, `python
 with
 
 ```text
-which first proves the scanner on planted keys and then has it read every file of every commit and what every commit and tag says. The script itself refuses a file that is not UTF-8 text, unless the script lists it, and a commit or a tag that carries an address other than a no-reply one. With gitleaks installed, `python tests/history_scan.py gitleaks` runs it here.
+which first proves the scanner on planted keys and then has it read the files of every commit and what every commit and tag says. The scanner passes over some files because of their names, such as lock files, images and PDF documents: the first lines of the script say which. The script itself refuses a file that is not UTF-8 text, unless the script lists it, and a commit on the way to the one being checked, or a tag on one of them, whose author, committer or tagger address is not a no-reply address. With gitleaks installed, `python tests/history_scan.py gitleaks` runs it here.
 ```
 
 Replace
