@@ -1124,7 +1124,7 @@ The review of Task 6 found every finding addressed and left five small points, w
 - `codec.rotate` writes `revision` 1 (and `epoch + 1`, as before). A rotation is therefore possible when the revision is at its limit.
 - `layout.decode_header`: `m`, `t` and `p` must be plain integers from 0 to `MAX_INT`, otherwise `"Invalid vault."`; the one-spelling comparison runs before the range check (`KdfParams.check()`), so a misspelled header is `"Invalid vault."` whatever its settings are.
 
-**Vectors:** `default-params` gains two steps after `rotate`: a `save` with the entries in reverse order, then a `change_passphrase` back to `"pelican lantern canyon frost"`. Eleven invalid vectors are added, at the places the amended test's `INVALID` mapping gives:
+**Vectors:** `default-params` gains two steps after `rotate`: a `save` with the entries in reverse order, then a `change_passphrase` back to `"pelican lantern canyon frost"`. Twelve invalid vectors are added, at the places the amended test's `INVALID` mapping gives:
 
 | Name | Error | Stage | Built as |
 |---|---|---|---|
@@ -1134,11 +1134,14 @@ The review of Task 6 found every finding addressed and left five small points, w
 | `header-revision-not-safe` | invalid | header | `revision` 2**53 |
 | `header-memory-as-float` | invalid | header | `.0` after the value of `m` |
 | `header-memory-not-safe` | invalid | header | `m` 2**53 |
+| `header-passes-negative` | invalid | header | `t` −1 |
 | `header-misspelled-and-out-of-range` | invalid | header | `m` 1024 and the header written by `json.dumps` with default separators |
 | `payload-updated-negative` | invalid | payload | `updated` −1 |
 | `payload-updated-not-safe` | invalid | payload | `updated` 2**53 |
 | `payload-id-uppercase` | invalid | payload | the entry id in upper case |
 | `payload-id-wrong-length` | invalid | payload | the entry id without its last two characters |
+
+**Amended after the task review.** The review found the code right and the guard of the held-key rule incomplete: the handed-over test changed the key id and the epoch only together and never the vault id, so a rule that forgot any one of the three still passed. The test now changes each of the three alone, and takes its trusted header from an opened file instead of from `peek`. `header-passes-negative` was added so the shared vectors, and not only the Python tests, pin that a negative setting is malformed rather than unsupported. In `layout`, the comment above the one-spelling comparison no longer lists `1.0`, which the type check refuses before the comparison runs.
 
 - [ ] **Step 1: Put the amended tests in place and see them fail**
 
