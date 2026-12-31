@@ -110,6 +110,7 @@ class Workflows(unittest.TestCase):
                 self.assertEqual(says, agreed, f"{name} changed. If that is meant, and no check or scan became weaker "
                                  f"by it, set its digest in AGREED to {says}.")
 
+
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 PYTHON = f"- uses: actions/setup-python@{COMMIT} # v5"
 SETTING = "          persist-credentials: false"
