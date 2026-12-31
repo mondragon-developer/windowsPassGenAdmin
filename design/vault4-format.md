@@ -82,6 +82,10 @@ The Python implementation raises `VaultError` with `Invalid vault.`,
 `Unsupported key settings.` and
 `Cannot authenticate the entire vault. Check the passphrase and backup.`
 
+For the last of these it raises the subclass `PassphraseRefused` when it is the slot
+that does not open, so that an application can tell a passphrase that does not fit
+from content that is damaged. The message is the same in both cases.
+
 ## 4. Keys
 
 - **Passphrase bytes.** The passphrase normalized with Unicode NFKC, then encoded as

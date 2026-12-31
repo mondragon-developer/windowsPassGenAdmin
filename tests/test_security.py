@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import stat
 import string
 import tempfile
 import unittest
@@ -283,6 +284,24 @@ class Storage(Profile):
             store.update_password(self.path, 0, "new", "name", "new password", MASTER)
         self.assertEqual(self.entries(), [ITEM])
         self.assertFalse(list(self.home.glob(".securepass-*")))
+
+    def test_a_written_file_is_read_back_before_it_replaces_the_old_one(self):
+        vault.atomic_write(self.path, b"first")
+        sync = os.fsync
+
+        def damage(fd):
+            sync(fd)
+            if stat.S_ISREG(os.fstat(fd).st_mode):
+                os.lseek(fd, 0, os.SEEK_SET)
+                os.write(fd, b"S")
+
+        with patch.object(os, "fsync", side_effect=damage), \
+                self.assertRaisesRegex(vault.VaultError, "Could not verify the written file"):
+            vault.atomic_write(self.path, b"second")
+        self.assertEqual(self.path.read_bytes(), b"first")
+        self.assertFalse(list(self.home.glob(".securepass-*")))
+        vault.atomic_write(self.path, b"second")
+        self.assertEqual(self.path.read_bytes(), b"second")
 
 
 class Web(Profile):

@@ -30,6 +30,8 @@ def atomic_write(path, data):
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
+        if Path(tmp).read_bytes() != data:
+            raise VaultError("Could not verify the written file.")
         os.replace(tmp, path)
         if os.name == "posix":
             directory = os.open(path.parent, os.O_RDONLY)
