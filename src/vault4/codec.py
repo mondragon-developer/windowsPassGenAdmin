@@ -8,6 +8,10 @@ from . import entries, keys, layout
 from .keys import KdfParams
 
 
+class PassphraseRefused(VaultError):
+    """The slot did not open, as opposed to content that is damaged."""
+
+
 @dataclass(frozen=True, repr=False)  # no generated repr: it would print the master key
 class Opened:
     master_key: bytes
@@ -112,7 +116,14 @@ def open_with_passphrase(data, passphrase):
     parts = layout.unpack(data)
     header = layout.decode_header(parts.header)
     slot_key = keys.stretch(passphrase, header.slot.salt, header.slot.params)
-    return replace(_open(parts, header, _open_slot(header, slot_key)), by_passphrase=True)
+    try:
+        master_key = _open_slot(header, slot_key)
+    except VaultError:
+        master_key = None
+    # Raised outside the handler, so the slot's own error is not kept on this one.
+    if master_key is None:
+        raise PassphraseRefused("Cannot authenticate the entire vault. Check the passphrase and backup.") from None
+    return replace(_open(parts, header, master_key), by_passphrase=True)
 
 
 def open_with_key(data, master_key):

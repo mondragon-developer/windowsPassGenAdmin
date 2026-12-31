@@ -382,7 +382,7 @@ class Codec(unittest.TestCase):
 
     def test_public_names(self):
         for name in ("Opened", "create", "open_with_passphrase", "open_with_key", "peek", "save",
-                     "change_passphrase", "rotate"):
+                     "change_passphrase", "rotate", "PassphraseRefused"):
             self.assertIs(getattr(vault4, name), getattr(codec, name), name)
         self.assertIs(vault4.KdfParams, keys.KdfParams)
         self.assertIs(vault4.server_auth, keys.server_auth)
@@ -420,6 +420,27 @@ class Codec(unittest.TestCase):
         for phrase in ("", None, b"bytes"):
             with self.assertRaisesRegex(VaultError, "Passphrase required"):
                 codec.open_with_passphrase(self.data, phrase)
+
+    def test_a_slot_that_does_not_open_has_its_own_refusal(self):
+        self.assertTrue(issubclass(codec.PassphraseRefused, VaultError))
+        with self.assertRaisesRegex(codec.PassphraseRefused, "Cannot authenticate"):
+            codec.open_with_passphrase(self.data, NEXT)
+        # A slot that was moved under another header is refused the same way, whatever the passphrase.
+        moved = self.sealed(payload_of(self.items), epoch=2)
+        self.assertEqual(codec.open_with_key(moved, self.opened.master_key).entries, self.items)
+        with self.assertRaisesRegex(codec.PassphraseRefused, "Cannot authenticate"):
+            codec.open_with_passphrase(moved, PHRASE)
+        # Damaged content under the right passphrase is not a refusal of the passphrase.
+        damaged = self.data[:-1] + bytes([self.data[-1] ^ 1])
+        with self.assertRaisesRegex(VaultError, "Cannot authenticate") as caught:
+            codec.open_with_passphrase(damaged, PHRASE)
+        self.assertNotIsInstance(caught.exception, codec.PassphraseRefused)
+        # Neither is a missing passphrase, nor a file that is refused before any key is derived.
+        for use in (lambda: codec.open_with_passphrase(self.data, ""),
+                    lambda: codec.open_with_passphrase(b"[VAULT4]garbage", PHRASE)):
+            with self.assertRaises(VaultError) as caught:
+                use()
+            self.assertNotIsInstance(caught.exception, codec.PassphraseRefused)
 
     def test_header_changes_are_detected(self):
         # Each rewrite leaves a well-formed header, so only authentication can catch it.
