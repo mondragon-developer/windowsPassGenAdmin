@@ -459,6 +459,12 @@ The handed-over browser test checks these through ids that already exist (`#chan
 - "Native migration and recovery", second paragraph: "synthetic 1.2.0 profiles" becomes "synthetic 1.2.0 and 1.2.2 profiles".
 - Changelog, a new first entry: "### Unreleased" with "Move the vault to the `VAULT4` format: Argon2id and AES-256-GCM, a vault key that sessions hold instead of the passphrase, no stored verifier, every registered 1.2.2 vault upgraded together, and an optional key replacement when the passphrase changes."
 
+**Amended after the task review.** Three points changed, and the browser test pins the first and the third:
+
+- Open File, one more rule. The server points at a chosen file from the moment the native chooser returns it, before its passphrase is asked for. A different file that was in view can then no longer be edited, and the page went on showing it: an edit of it was answered with a bare "Forbidden". When the chooser returns a file other than the one in view, the page calls `hideSensitiveUI()` at once, before it asks for the passphrase, so the old file leaves the screen whether or not the new one opens. When the chooser returns the file that is already in view, nothing changes.
+- README, upgrade step 1. The sentences kept from 1.2.2 said that only the active file is converted and that the source must not be empty. That is true only of a profile older than 1.2.1, and it contradicted the new text. The end of the step, from "The legacy profile must have" on, now reads: "A profile older than 1.2.1 must have a readable, nonempty source. If its implicit path is missing, restart from the original folder or restore the matched profile. Creating an empty vault requires a separate new profile. Its conversion can include old plaintext JSON, older text, legacy XOR records and Fernet records if every record parses with the same secret. Legacy plaintext and XOR records cannot prove their authenticity. Validate their contents separately."
+- The browser test, amended by the plan's author, now also checks that the answer is sent as it was given (`suspected` false for "No", true for "Yes"), that closing the dialog clears the answer, that the page leaves first-run mode when setup is answered with `upgrade`, and the rule about Open File in both directions. The directory of handed-over copies had been removed by then, so the amended file was handed over outside the repository.
+
 - [ ] **Step 1: Put the browser tests in place**
 
 ```bash
