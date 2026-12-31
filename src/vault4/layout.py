@@ -69,7 +69,7 @@ def _parse(raw):
     salt, nonce = _bytes(slot["salt"], SALT_BYTES), _bytes(slot["nonce"], NONCE_BYTES)
     wrapped = _bytes(slot["wrapped"], WRAPPED_BYTES)
     header = Header(*ids, *counters, Slot(KdfParams(*settings), salt, nonce, wrapped))
-    # One spelling only: this refuses whitespace, key order, repeated keys, 1.0 for 1, escapes and UTF-16.
+    # One spelling only: this refuses whitespace, key order, repeated keys, escapes and UTF-16.
     if _serialize(header) != raw:
         raise VaultError("Invalid vault.")
     header.slot.params.check()  # after the spelling, so every implementation gives a header the same refusal
