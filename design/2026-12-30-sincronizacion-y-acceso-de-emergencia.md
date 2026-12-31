@@ -134,6 +134,8 @@ la llave que cifra los datos de las llaves que la abren.
   sin cifrar. Tiene un identificador de llave que cambia en cada rotación
   completa, y un contador de rotación (la época) que empieza en 1 y sube en cada
   rotación completa. La ranura queda sellada a la bóveda, a la llave y a la época.
+  El número de revisión cuenta los guardados dentro de una época y vuelve a 1 en
+  cada rotación.
 - **Ranuras de llave:** cada ranura guarda la llave maestra cifrada con una llave
   distinta. Hay dos:
   - Ranura de la frase maestra: llave derivada con Argon2id de la frase maestra.
@@ -169,13 +171,17 @@ la llave que cifra los datos de las llaves que la abren.
 - **Cambio de frase maestra:** vuelve a cifrar solo la ranura de la frase. No
   cambia la llave maestra ni la ranura de emergencia. Por eso no deja fuera a
   quien conocía la frase anterior y guardó una copia vieja del archivo: esa
-  persona puede seguir leyendo lo que se escriba después. Cuando el cambio se hace
-  por sospecha, la app debe ofrecer la rotación completa.
+  persona puede seguir leyendo lo que se escriba después. Por eso, al cambiar la
+  frase, la app pregunta «¿sospechas que alguien conoce tu frase?»; si la
+  respuesta es sí, hace una rotación completa en lugar de solo cambiar la frase
+  (decisión del dueño, 2026-12-31).
 - **Rotación completa:** crea una llave maestra y un identificador de llave
   nuevos, y exige generar un código de emergencia nuevo. Es para cuando la
   llave pudo quedar expuesta. Un dispositivo con una sesión abierta que recibe
   por sincronización un identificador de llave distinto se bloquea al instante
-  y pide desbloquear de nuevo. Un dispositivo que ya vio la rotación rechaza
+  y pide desbloquear de nuevo; lo mismo si cambian la época o la ranura, porque
+  una llave en sesión no prueba nada sobre ellas (sección 7 del documento del
+  formato). Un dispositivo que ya vio la rotación rechaza
   cualquier archivo de una época anterior, aunque la frase lo abra: así quien
   conservó la llave retirada no puede hacerse pasar por la actual.
 - **Migración:** `VAULT3` se convierte a `VAULT4` con el mecanismo de
