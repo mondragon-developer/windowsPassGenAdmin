@@ -40,6 +40,7 @@
 - Public documents (`README.md`, `SECURITY.md`) are in English. Notes for the owner are in Spanish, under `design/`.
 - The suite keeps passing: 137 tests in the copy that `tests/run_native.py` makes, and the same plus the new guard tests from the repository root.
 - Repository settings on GitHub are not changed by this plan.
+- Only the working branch is pushed. Pull request 1 runs the checks on it.
 - Commit messages are a subject and, if useful, a short body. The owner asked that they carry no `Co-Authored-By:` line, no model name and no session link.
 
 ## Review Focus
@@ -47,7 +48,7 @@
 1. **A pull request from a fork.** It must run the checks with a read-only token and reach no secret. `Checks` uses `pull_request`, references no secret, and the guard test of Task 2 pins both.
 2. **An action or a tool that changes upstream under the same tag.** A moving tag would run new code with this repository's token. Every action is pinned to a commit (guard test, Task 1) and the scanner's archive is checked against a SHA-256 before it runs (Task 3).
 3. **A scanner that reports nothing because of its own configuration.** An allowlist that is too wide turns the scan into a formality. The `secrets` job first makes a throwaway key inside the runner and fails unless the scanner, with this repository's configuration, reports it (Task 3).
-4. **A dependency that becomes vulnerable while nothing here changes.** No pull request would trigger the audit. `Checks` also runs weekly (Task 2), and the audit covers every pinned requirements file, its own included (Task 4).
+4. **A dependency that becomes vulnerable while nothing here changes.** No pull request would trigger the audit. The audit also runs weekly (Tasks 2 and 4), and it covers every pinned requirements file, its own included.
 5. **A workflow added later.** Someone adds a workflow with a moving tag or wide permissions. The guard test reads every file in `.github/workflows/`, so the new file fails the suite until it conforms (Task 1).
 
 ## What this plan leaves out
@@ -69,6 +70,12 @@ The plan proceeds with the default of each; none of them blocks a task.
 | D2 | The names of the signing account and of its certificate profile stay in two files | They stay | Leave them: they are not secrets, the account name equals the public name of the repository's owner, and both are already in the public history. The rule from now on: an account identifier of a service (a Cloudflare account, a zone) never enters a file |
 | D3 | The bundle identifier `dev.mondragon.securepass.lab` of the macOS test build | It stays | Leave it for the test build; choose a neutral one when a macOS release is prepared |
 | D4 | Verifying the workflows needs throwaway branches named `test/securepass-migration-*` to be pushed and deleted | Assumed with the approval of this plan | — |
+
+## What changed after the owner's answers (2026-12-31)
+
+- **D1: yes.** `master` and the working branch were rewritten the same day. The 16 commits of `master` carry only GitHub no-reply addresses, the co-author line is gone, and every commit holds the tree it held before. The access this work has can push to branches but can neither push tags nor delete branches, so four tags and four test branches still reach the old history until the owner moves and deletes them.
+- **Pull request 1** (the working branch into `master`) is open. From Task 2 on it runs `Checks` on every push to the working branch. No throwaway branch is needed, so D4 falls away; none could have been deleted afterwards either.
+- **The owner will make the repository private.** On a free account a private repository has a monthly allowance of Actions minutes, in which a macOS minute counts ten times and a Windows minute twice, and neither branch protection nor GitHub's own secret scanning is free there. Two consequences for this plan: the weekly run is limited to the audit, the one job whose result can change while the repository does not; and the scan of Task 3 is the secret detection this repository has. `SECURITY.md` is written for the day the repository is published.
 
 ## File Structure
 
@@ -253,7 +260,7 @@ on:
   push:
     branches: [master, 'test/securepass-migration-*', 'test/securepass-security-*']
   schedule:
-    # Weekly: a dependency can become vulnerable while nothing changes here.
+    # Weekly, for the audit alone: an advisory can appear while nothing changes here.
     - cron: '17 5 * * 1'
   workflow_dispatch:
 
@@ -267,6 +274,7 @@ concurrency:
 jobs:
   suite:
     name: Suite on Linux
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -283,6 +291,7 @@ jobs:
 
   packaged:
     name: Packaged app on ${{ matrix.os }}
+    if: github.event_name != 'schedule'
     strategy:
       fail-fast: false
       matrix:
@@ -319,8 +328,8 @@ git commit -m "Run the suite and the packaged check on every pull request"
 
 - [ ] **Step 6: See it run (the controller does this)**
 
-Push the commit as a throwaway branch `test/securepass-migration-checks-1` and read the run of `Checks`.
-Expected: `Suite on Linux` succeeds with 142 tests; `Packaged app on windows-latest` and `Packaged app on macos-latest` succeed, each with 137 tests and both PASS lines. Delete the throwaway branch afterwards.
+Push the working branch. Pull request 1 starts `Checks` on the new commit; read the run.
+Expected: `Suite on Linux` succeeds with 142 tests; `Packaged app on windows-latest` and `Packaged app on macos-latest` succeed, each with 137 tests and both PASS lines.
 
 If `Suite on Linux` fails for a reason that is about the runner and not about the code (a missing system library, for instance), stop and report it with the log lines: the fix is a decision, not a guess.
 
@@ -363,6 +372,7 @@ In `.github/workflows/ci.yml`, after the `packaged` job:
 ```yaml
   secrets:
     name: No secrets in the history
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -409,7 +419,7 @@ git commit -m "Scan the whole history for secrets on every change"
 
 - [ ] **Step 5: See it run, and settle what it finds (the controller does this, with the implementer)**
 
-Push the commit as `test/securepass-migration-checks-2` and read the log of `No secrets in the history`.
+Push the working branch and read the log of `No secrets in the history` in the run that pull request 1 starts.
 Expected: the digest check prints `OK`; the planted-key step ends with the scanner's report of one leak and the step succeeding; the last step prints that no leaks were found.
 
 If the last step reports findings, each one is settled by this rule, in order:
@@ -417,7 +427,7 @@ If the last step reports findings, each one is settled by this rule, in order:
 1. A real credential, or anything whose nature is not certain: **stop**. Nothing else is done until the owner has been told which file, which commit and which rule, without the value. A real credential is revoked first; removing it from the history comes second.
 2. Test data in `tests/` that exists to be public (a key or a passphrase written into a test): add one `[[allowlists]]` entry with the exact path as a regular expression and a `description` that says what the data is. Never allowlist a directory, a rule for the whole repository, or anything under `src/`, `web/` or `.github/`.
 
-Amend the configuration, commit ("Allow the scanner the published test data of <file>"), push the next throwaway branch and read the run again, until the last step reports no leaks. Record every finding and its settlement in the report. Delete the throwaway branches afterwards.
+Amend the configuration, commit ("Allow the scanner the published test data of <file>"), push again and read the new run, until the last step reports no leaks. Record every finding and its settlement in the report.
 
 ---
 
@@ -517,8 +527,8 @@ git commit -m "Audit the pinned dependencies on every change and every week"
 
 - [ ] **Step 8: See it run (the controller does this)**
 
-Push the commit as `test/securepass-migration-checks-3` and read the run.
-Expected: all five checks succeed: `Suite on Linux`, `Packaged app on windows-latest`, `Packaged app on macos-latest`, `No secrets in the history`, `Dependencies without known vulnerabilities`. Delete the throwaway branch afterwards.
+Push the working branch and read the run that pull request 1 starts.
+Expected: all five checks succeed: `Suite on Linux`, `Packaged app on windows-latest`, `Packaged app on macos-latest`, `No secrets in the history`, `Dependencies without known vulnerabilities`.
 
 ---
 
