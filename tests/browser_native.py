@@ -33,10 +33,14 @@ def reveal(tab, phrase):
     expect(tab.locator(".password-value").last).to_be_visible()
 
 
-def change(tab, current, new, files):
+def change(tab, current, new, files, suspected=None):
     tab.fill("#currentPinInput", current)
     tab.fill("#newPinInput", new)
     tab.fill("#repeatPinInput", new)
+    if suspected is None:  # an upgrade replaces every key anyway, so it does not ask
+        assert tab.locator("#suspectedChoice").is_hidden()
+    else:
+        tab.check("#suspectedYes" if suspected else "#suspectedNo")
     tab.click("#changePinSubmit")
     rows = tab.locator("#vaultPlan li")
     expect(rows).to_have_count(len(files))
@@ -50,7 +54,8 @@ def check_locked(tab):
     expect(tab.locator("#pinModal")).to_be_visible(timeout=5000)
     assert tab.locator(".password-value").count() == 0
     assert tab.locator("#editEntryModal").is_hidden()
-    for field in ("#editPassword", "#site", "#editSite", "#generated", "#newPinInput", "#currentPinInput"):
+    for field in ("#editPassword", "#site", "#editSite", "#generated", "#newPinInput", "#currentPinInput",
+                  "#pathCurrent"):
         assert tab.input_value(field) == ""
     assert "second line" not in tab.content()
 
@@ -98,6 +103,7 @@ def exercise(browser, home, first):
     confirm(a, NEW)
     second = home / "secondary.vault"
     a.fill("#newPath", str(second))
+    a.fill("#pathCurrent", NEW)
     a.click("#changePathSubmit")
     expect(a.locator("#changePathModal")).to_be_hidden()
     a.fill("#site", "sample.invalid")
@@ -129,7 +135,7 @@ def exercise(browser, home, first):
         tab.fill("#editPassword", "unsaved synthetic data")
     a.bring_to_front()
     a.click("#changePinBtn")
-    change(a, NEW, FINAL, [(second, 1), (first, len(RECORDS))])
+    change(a, NEW, FINAL, [(second, 1), (first, len(RECORDS))], suspected=True)
     for tab in (b, c):
         tab.bring_to_front()
         check_locked(tab)
@@ -155,7 +161,7 @@ def main():
             data = api("passwords", token=token)
             assert [json.loads(row) for row in data["entries"]] == [
                 dict(site="changed.invalid", username="test", password=CUSTOM)]
-            api("path", {"path": str(first)}, token)
+            api("path", {"path": str(first), "current": FINAL}, token)
             restored = api("passwords", token=token)
             assert [json.loads(row) for row in restored["entries"]] == RECORDS
     print("PASS: packaged UI migration, exact edit, two vaults, tab revocation and restart")

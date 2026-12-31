@@ -17,7 +17,7 @@ NEXT = "replacement pelican thunder ocean"
 ORIGIN = "http://127.0.0.1:5000"
 
 
-def exercise(browser, url):
+def exercise(browser, url, home):
     errors = []
     tab = browser.new_context(viewport={"width": 1440, "height": 1000}).new_page()
     tab.on("pageerror", lambda err: errors.append(err.name))
@@ -59,6 +59,10 @@ def exercise(browser, url):
     tab.fill("#newPinInput", NEXT)
     tab.fill("#repeatPinInput", NEXT)
     tab.click("#changePinSubmit")
+    expect(tab.locator("#changePinError")).to_contain_text("Answer")
+    expect(tab.locator("#vaultPlan li")).to_have_count(0)
+    tab.check("#suspectedYes")
+    tab.click("#changePinSubmit")
     expect(tab.locator("#vaultPlan li")).to_have_count(1)
     tab.click("#changePinSubmit")
     expect(tab.locator("#pinModal")).to_be_visible()
@@ -72,6 +76,53 @@ def exercise(browser, url):
     tab.click("#confirmPinSubmit")
     expect(tab.locator(".edit-btn")).to_be_visible()
     assert tab.locator(".password-value").last.text_content() == ' <sample "secret"> '
+    # Another vault takes the passphrase again: the server keeps the key of the open one, nothing else.
+    second = home / "second.vault"
+    tab.click("#changePath")
+    tab.fill("#newPath", str(second))
+    tab.click("#changePathSubmit")
+    expect(tab.locator("#changePathError")).to_contain_text("passphrase")
+    assert not second.exists()
+    tab.fill("#pathCurrent", NEXT)
+    tab.click("#changePathSubmit")
+    expect(tab.locator("#changePathModal")).to_be_hidden()
+    assert second.read_bytes().startswith(b"[VAULT4]")
+    assert tab.input_value("#pathCurrent") == ""
+    # Open File. The chooser is a native window, so its answer and the server's are supplied here:
+    # what is checked is that the page asks for the passphrase of that file and sends it with the path.
+    sent = {}
+
+    def read(route):
+        sent.update(route.request.post_data_json)
+        route.fulfill(json={"ok": True, "path": str(second), "count": 1, "entries": [
+            '{"site": "opened.invalid", "username": "example", "password": "shown"}']})
+
+    tab.route("**/api/file/browse", lambda route: route.fulfill(json={"ok": True, "path": str(second)}))
+    tab.route("**/api/file/read", read)
+    tab.click("#openFileBtn")
+    expect(tab.locator("#confirmPinModal")).to_be_visible()
+    tab.click("#confirmPinSubmit")
+    expect(tab.locator("#confirmPinError")).to_contain_text("Enter the passphrase")
+    assert not sent
+    tab.fill("#confirmPinInput", "phrase of the other file")
+    tab.click("#confirmPinSubmit")
+    expect(tab.locator(".password-site").last).to_have_text("opened.invalid")
+    assert sent == {"path": str(second), "pin": "phrase of the other file"}
+    assert tab.input_value("#confirmPinInput") == ""
+    # Saving an edit of the viewed file reads its list again. The session holds that file's key,
+    # so the page sends the path alone and does not ask for the passphrase a second time.
+    tab.route("**/api/passwords/update", lambda route: route.fulfill(json={"ok": True}))
+    tab.click(".edit-btn")
+    tab.fill("#editSite", "edited.invalid")
+    tab.click("#editSubmit")
+    tab.fill("#confirmPinInput", NEXT)
+    with tab.expect_request("**/api/file/read") as again:
+        tab.click("#confirmPinSubmit")
+    assert again.value.post_data_json == {"path": str(second)}
+    expect(tab.locator("#editEntryModal")).to_be_hidden()
+    expect(tab.locator("#confirmPinModal")).to_be_hidden()
+    for route in ("file/browse", "file/read", "passwords/update"):
+        tab.unroute("**/api/" + route)
     if os.environ.get("CHECK_IDLE"):
         # Give the server no lock notification. Verify both clocks independently.
         tab.route("**/api/pin/lock", lambda route: route.abort())
@@ -119,7 +170,7 @@ def main():
             url = (directory / "url").read_text()
             assert url.startswith(ORIGIN + "/#setup=")
             browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
-            exercise(browser, url)
+            exercise(browser, url, directory.resolve())
             browser.close()
             print("Browser smoke passed.")
         finally:

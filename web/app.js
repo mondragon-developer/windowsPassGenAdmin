@@ -40,7 +40,8 @@ let sensitiveRevealed = false;      // path/passwords authorized to show this re
 let pathShown = false;              // is the save location currently displayed
 let currentViewPath = null;         // file backing the visible list (null = default store)
 let editingIndex = null;            // entry index being edited
-let confirmPinResolver = null;      // resolves the pending requestPin() promise
+let confirmPinResolver = null;      // resolves the pending confirm dialog
+let confirmHandsBack = false;       // Confirm returns the typed value instead of checking it
 let idleTimer = null;
 const IDLE_MS = 30000;              // lock after 30s of inactivity
 
@@ -165,25 +166,24 @@ for (const field of [pinInput, document.getElementById('setupRepeat')]) {
 
 pinSubmit.addEventListener('click', async () => {
   if (pinSubmit.disabled || pinVerified) return;
-  const pin = pinInput.value;
   const repeat = document.getElementById('setupRepeat');
-  if (!pin || (firstRun && pin !== repeat.value)) {
+  if (!pinInput.value || (firstRun && pinInput.value !== repeat.value)) {
     showPinError('Enter a passphrase and check that both fields match.');
     return;
   }
   pinSubmit.disabled = true;
   try {
-    const data = await post(firstRun ? '/pin/set' : '/pin/verify', { pin });
+    const data = await post(firstRun ? '/pin/set' : '/pin/verify', { pin: pinInput.value });
     if (data.ok && data.token) {
       sessionToken = data.token;
-      setupToken = null;
-      repeat.value = '';
-      repeat.hidden = true;
-      firstRun = false;
-      pinSubmit.textContent = 'Unlock';
-      pinInput.autocomplete = 'current-password';
+      leaveFirstRun();
       onUnlocked('Vault unlocked.');
     } else if (data.upgrade) {
+      // An older vault has a profile from now on, even when setup is what found it.
+      if (firstRun) {
+        leaveFirstRun();
+        pinMessage.textContent = 'Enter your master passphrase or previous PIN.';
+      }
       pinInput.value = '';
       showChange(true);
     } else {
@@ -196,6 +196,16 @@ pinSubmit.addEventListener('click', async () => {
   }
 });
 
+
+function leaveFirstRun() {
+  const repeat = document.getElementById('setupRepeat');
+  setupToken = null;
+  firstRun = false;
+  repeat.value = '';
+  repeat.hidden = true;
+  pinSubmit.textContent = 'Unlock';
+  pinInput.autocomplete = 'current-password';
+}
 
 function showPinError(msg) {
   pinError.textContent = msg;
@@ -225,10 +235,21 @@ function onUnlocked(msg) {
 // the location/passwords and for confirming an edit. Returns false on cancel.
 function requestPin(message, edit = false) {
   confirmEdit = edit;
+  confirmHandsBack = false;
+  return openConfirmPin(message || 'Enter your passphrase to continue.');
+}
+
+// Ask for the passphrase of another file. Resolves what was typed, which only
+// that file can check, or false on cancel or lock.
+function requestFilePassphrase() {
+  confirmHandsBack = true;
+  return openConfirmPin('Enter the passphrase of the selected vault file.');
+}
+
+function openConfirmPin(message) {
   return new Promise((resolve) => {
     confirmPinResolver = resolve;
-    document.getElementById('confirmPinMessage').textContent =
-      message || 'Enter your passphrase to continue.';
+    document.getElementById('confirmPinMessage').textContent = message;
     document.getElementById('confirmPinError').style.display = 'none';
     const input = document.getElementById('confirmPinInput');
     input.value = '';
@@ -424,10 +445,15 @@ function setupEventListeners() {
 }
 
 async function submitConfirmPin() {
-  const pin = document.getElementById('confirmPinInput').value;
+  const input = document.getElementById('confirmPinInput');
+  if (confirmHandsBack) {
+    if (input.value) finishConfirmPin(input.value);
+    else showConfirmPinError('Enter the passphrase.');
+    return;
+  }
   const pending = confirmPinResolver;
   try {
-    const data = await post('/pin/confirm', { pin, edit: confirmEdit });
+    const data = await post('/pin/confirm', { pin: input.value, edit: confirmEdit });
     if (pending !== confirmPinResolver) return;
     if (data.ok) finishConfirmPin(true);
     else showConfirmPinError(data.error || 'Incorrect passphrase.');
@@ -675,13 +701,13 @@ function resetAdoptFields() {
   const adopt = document.getElementById('adoptVault').checked;
   document.getElementById('adoptFields').hidden = !adopt;
   document.getElementById('adoptPrevious').value = '';
-  document.getElementById('adoptCurrent').value = '';
   document.getElementById('changePathSubmit').textContent = adopt ? 'Re-encrypt and switch' : 'Save Location';
 }
 
 function closePathModal() {
   document.getElementById('adoptVault').checked = false;
   resetAdoptFields();
+  document.getElementById('pathCurrent').value = '';
   changePathModal.classList.remove('active');
   resetPathValidation();
 }
@@ -778,6 +804,12 @@ async function changePath() {
     return;
   }
 
+  const current = document.getElementById('pathCurrent');
+  if (!current.value) {
+    showPathError('Enter your current passphrase');
+    return;
+  }
+
   try {
     const data = await api(`${API}/path`, {
       method: 'POST',
@@ -785,10 +817,9 @@ async function changePath() {
       body: JSON.stringify({
         path: newPath,
         create_dirs: needsConfirmation,
-        ...(document.getElementById('adoptVault').checked ? {
-          previous: document.getElementById('adoptPrevious').value,
-          current: document.getElementById('adoptCurrent').value
-        } : {})
+        current: current.value,
+        ...(document.getElementById('adoptVault').checked
+          ? { previous: document.getElementById('adoptPrevious').value } : {})
       })
     });
 
@@ -825,8 +856,10 @@ function showChange(upgrade) {
   if (upgrade) idleTimer = setTimeout(lockApp, IDLE_MS);
   upgrading = upgrade;
   if (upgrade) pinModal.classList.remove('active');
+  // An upgrade makes new keys in any case, so there is nothing to ask.
+  document.getElementById('suspectedChoice').hidden = upgrade;
   document.getElementById('changeInfo').textContent = (upgrade
-    ? 'Upgrade required. Back up settings and the active vault first. This converts older records, including any plaintext. '
+    ? 'Upgrade required. Back up settings and every listed vault first. This converts older records, including any plaintext. '
     : 'Check every listed file. Register other working vaults via Change Path first. Backups and unlisted files keep their previous phrase. ') +
     'Use a unique new passphrase of 15–256 characters.';
   document.getElementById('changePinError').textContent = '';
@@ -838,19 +871,34 @@ function closeChange() {
   resetChangePlan();
   if (upgrading) clearTimeout(idleTimer);
   changePinModal.classList.remove('active');
-  changePinModal.querySelectorAll('input').forEach(field => { field.value = ''; });
+  changePinModal.querySelectorAll('input').forEach(field => {
+    if (field.type === 'radio') field.checked = false;
+    else field.value = '';
+  });
   if (upgrading) pinModal.classList.add('active');
   upgrading = false;
 }
 
+function holdChangeInputs(hold) {
+  changePinModal.querySelectorAll('input').forEach(field => {
+    if (field.type === 'radio') field.disabled = hold;
+    else field.readOnly = hold;
+  });
+}
+
 async function changePin() {
-  const pin = document.getElementById('newPinInput').value;
-  const current = document.getElementById('currentPinInput').value;
+  const newPin = document.getElementById('newPinInput');
+  const currentPin = document.getElementById('currentPinInput');
+  const suspected = document.getElementById('suspectedYes');
   const button = document.getElementById('changePinSubmit');
   const error = document.getElementById('changePinError');
   error.style.display = 'block';
-  if (pin !== document.getElementById('repeatPinInput').value) {
+  if (newPin.value !== document.getElementById('repeatPinInput').value) {
     error.textContent = 'New passphrases do not match.';
+    return;
+  }
+  if (!upgrading && !suspected.checked && !document.getElementById('suspectedNo').checked) {
+    error.textContent = 'Answer whether someone else could know your current passphrase.';
     return;
   }
   const revision = changeRevision;
@@ -859,11 +907,14 @@ async function changePin() {
   error.textContent = '';
   button.disabled = true;
   document.getElementById('closePinModal').disabled = commit;
-  changePinModal.querySelectorAll('input').forEach(field => { field.readOnly = commit; });
+  holdChangeInputs(commit);
   try {
     const data = commit
-      ? await post('/pin/change', { current, pin, upgrade: upgrading, vaults: changePlan })
-      : await post('/pin/plan', { current, upgrade: upgrading });
+      ? await post('/pin/change', {
+        current: currentPin.value, pin: newPin.value, upgrade: upgrading, vaults: changePlan,
+        ...(upgrading ? {} : { suspected: suspected.checked })
+      })
+      : await post('/pin/plan', { current: currentPin.value, upgrade: upgrading });
     if (revision !== changeRevision) return;
     if (!data.ok) {
       resetChangePlan();
@@ -891,7 +942,7 @@ async function changePin() {
   } finally {
     button.disabled = false;
     document.getElementById('closePinModal').disabled = false;
-    changePinModal.querySelectorAll('input').forEach(field => { field.readOnly = false; });
+    holdChangeInputs(false);
   }
 }
 
@@ -1061,22 +1112,24 @@ async function openPasswordFile() {
       return;
     }
 
-    // Now read the selected file
-    await readAndDisplayFile(browseData.path);
+    // Now read the selected file with its own passphrase. The typed value lives
+    // only inside this callback, which ends as soon as the request has left.
+    const data = await requestFilePassphrase()
+      .then(pin => pin && post('/file/read', { path: browseData.path, pin }));
+    if (data) showFile(data);
   } catch (error) {
     showMessage('❌ Error opening password file');
     console.error('Open file error:', error);
   }
 }
 
-// Read a specific file and render it, tracking it as the current edit target.
+// Read the viewed file again. The session holds its key, so only the path is sent.
 async function readAndDisplayFile(path) {
-  const readData = await api(`${API}/file/read`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path })
-  });
+  showFile(await post('/file/read', { path }));
+}
 
+// Render a file that was read, tracking it as the current edit target.
+function showFile(readData) {
   if (readData.ok && sensitiveRevealed) {
     currentViewPath = readData.path;  // edits target this file, not the default store
     revealPasswordsContainer();
