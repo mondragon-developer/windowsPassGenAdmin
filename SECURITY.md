@@ -10,9 +10,11 @@ Please do not open a public issue for something that could put a vault at risk. 
 
 ## Supported versions
 
-Only the latest release and the `master` branch receive fixes.
+Fixes are made on the `master` branch and ship with the next release. Releases already published are not patched: the answer to a problem in one is the next release.
 
 ## What SecurePass protects, and from what
+
+This section and the next describe the code on the `master` branch, version 1.2.2-dev, which is not released yet. The latest release, v1.2.0, does not have these protections: it encrypts in another way, it can download updates, and entries saved by its console may be readable on disk. The top of the README says what to do if you used it.
 
 SecurePass is a local application. It has no network features: its web interface is served to the same computer only.
 
@@ -20,15 +22,14 @@ SecurePass is a local application. It has no network features: its web interface
 |---|---|
 | Someone copies the vault file | The entries are encrypted with AES-256-GCM, under a key derived for each save from a random 256-bit vault key. The passphrase opens that vault key through Argon2id (64 MiB, 3 passes), so every guess is expensive. `design/vault4-format.md` describes the format exactly. |
 | Someone alters the vault file | A change to the header or to the entries is detected when the vault is opened, and nothing is shown. |
-| Someone puts an older copy of the vault in its place while the app is unlocked | When the app next reads that file or saves to it, the session notices and writes nothing. It locks then, or, if the action was an edit, when the list is read again. Three actions are not covered: see the third limit below. |
-| A web page in your browser, or another program on the computer, calls the local web interface | A request from another page is refused by its Host and origin. Whatever sends it, a request for vault data needs a token that only the unlocked page holds. A token is given for the passphrase alone, and five wrong attempts within a minute block further attempts for a while. The page locks after 30 seconds without activity and after 15 minutes in any case. |
-| Someone learned an old passphrase and kept an old copy of the file | When you change the master passphrase, the app asks whether someone may know the current one, and if so gives every vault it lists a new key. The old copy then opens nothing that is written later. A vault the app does not list keeps its key, and so does one that is only re-encrypted from another passphrase. |
+| A web page in your browser, or another program on the computer, calls the local web interface | A request from another page is refused by its Host and origin. Whatever sends it, a request for vault data needs a token that only the unlocked page holds. A token is given only in exchange for the passphrase, and five wrong attempts within a minute block further attempts for a while. The page locks after 30 seconds without activity and after 15 minutes in any case. |
+| Someone learned an old passphrase and kept an old copy of the file | When you change the master passphrase, the app asks whether someone may know the current one, and if so gives every vault it lists a new key. The old copy then opens nothing that is written later. What was already in it stays readable with the old passphrase, so change those passwords at their sites. A vault the app does not list keeps its key, and so does one that is only re-encrypted from another passphrase. |
 
 ## What it does not protect from
 
-- A compromised operating system, a malicious browser extension, or any process with access to your account while the vault is unlocked. Python cannot guarantee that a key is erased from memory.
+- A compromised operating system, a malicious browser extension, or any process with access to your account. Locking the vault does not help against these, and Python cannot guarantee that a key is erased from memory.
 - A passphrase that can be guessed. The rule is 15 to 256 characters; nothing makes a guessable passphrase safe once the file has been copied.
-- An older, valid copy of the vault put in its place while the app is closed, or before you change the passphrase, change the vault's path or open the file again. Those actions, like the first unlock, open the file with the passphrase you type and take it as it is: the app does not yet remember the newest file it has seen.
+- An older, valid copy of the vault put in its place. The app does not yet remember the newest file it has seen. Every unlock opens the file with the passphrase you type and takes it as it is, and so do changing the passphrase, changing the vault's path and opening the file again. The page locks itself after 30 seconds without activity, so the next unlock is never far away. There is one check: a session that stays unlocked refuses to read or write a copy older than the one it last read or wrote, and writes nothing. It knows nothing of what another tab or session wrote since.
 - The loss of the passphrase. There is no reset and no recovery.
 - A build you did not verify. Install only from a release whose signature and publisher you checked, as the README describes.
 
