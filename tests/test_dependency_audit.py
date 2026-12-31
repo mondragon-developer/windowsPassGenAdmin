@@ -40,7 +40,8 @@ class Pins(unittest.TestCase):
         self.assertEqual(pins(COMPILED), PINNED)
 
     def test_a_line_that_says_something_else_than_a_pin_is_named(self):
-        others = ["other @ https://example.invalid/other-1.0-py3-none-any.whl", "--index-url https://example.invalid/simple", "-r more.txt"]
+        others = ["other @ https://example.invalid/other-1.0-py3-none-any.whl", "--index-url https://example.invalid/simple", "-r more.txt",
+                  "    requests==2.19.1", "    --hash=sha256:aa requests==2.19.1", "\t-r more.txt"]
         self.assertEqual(unread(COMPILED), [])
         self.assertEqual(unread(COMPILED + "\n".join(others) + "\n"), others)
 
@@ -48,7 +49,7 @@ class Pins(unittest.TestCase):
         self.assertEqual(lists(pins(FORKED)), [[("six", "1.16.0"), ("idna", "3.22")], [("six", "1.17.0")]])
         self.assertEqual(lists(PINNED + PINNED[:1]), [PINNED])
 
-    @unittest.skipUnless(shutil.which("git"), "asks git which files the repository holds")
+    @unittest.skipUnless(shutil.which("git") and (ROOT / ".git").exists(), "asks git which files the repository holds, in a checkout of it")
     def test_every_file_of_the_repository_that_pins_a_package_is_audited(self):
         listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "*.txt"], check=True, capture_output=True, text=True).stdout
         pinning = [name for name in listed.split("\0") if name and pins((ROOT / name).read_text(encoding="utf-8"))]
@@ -121,6 +122,8 @@ for entry in entries:
         entry["vulns"] = [dict(id="PYSEC-2018-28", fix_versions=["2.20.0"])]
     if entry["name"] == "flask" and how == "an advisory":
         entry["vulns"] = [dict(id="PYSEC-0000-1", fix_versions=[])]
+    if entry == dict(name="six", version="1.17.0", vulns=[]) and how == "an advisory for the second version":
+        entry["vulns"] = [dict(id="PYSEC-0000-2", fix_versions=["1.18.0"])]
 if how == "one left out":
     entries = [entry for entry in entries if entry["name"] != "pywin32-ctypes"]
 with open(sys.argv[sys.argv.index("--output") + 1], "w", encoding="utf-8") as answer:
@@ -172,6 +175,11 @@ class Run(unittest.TestCase):
         status, said = self.run_with("an advisory")
         self.assertEqual(status, 1)
         self.assertIn("PROBLEM: requirements.txt: flask 3.1.2 has PYSEC-0000-1, fixed in no release yet", said)
+
+    def test_an_advisory_for_the_second_version_of_a_package_fails(self):
+        status, said = self.run_with("an advisory for the second version")
+        self.assertEqual(status, 1)
+        self.assertIn("PROBLEM: forked.txt: six 1.17.0 has PYSEC-0000-2, fixed in 1.18.0", said)
 
 
 if __name__ == "__main__":

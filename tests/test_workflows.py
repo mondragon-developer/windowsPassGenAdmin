@@ -84,6 +84,12 @@ def problems(text):
     return found
 
 
+def apart_from_pins(text):
+    """The text with the commit and the version of every pinned action left out, so that another pin of the same
+    action reads the same. Nothing else that ends like a pin does."""
+    return re.sub(r"(?m)^(\s*(- )?uses: [\w.-]+/[\w./-]+)@[0-9a-f]{40} # v\d+(\.\d+)*$", r"\1@pin", text)
+
+
 class Workflows(unittest.TestCase):
     def test_every_workflow_keeps_the_rules(self):
         self.assertTrue(WORKFLOWS)
@@ -94,10 +100,10 @@ class Workflows(unittest.TestCase):
     # A digest of what `Checks` says, with the pins of its actions left out, of what its scanner may ignore,
     # and of the two scripts that run the scanner and the auditor.
     AGREED = {
-        ".github/workflows/ci.yml": "5c1a66f2da5d92d2c846ab912b92115e0cfd284bdbf1a38d46faa1ae63e3c682",
+        ".github/workflows/ci.yml": "0d147075769ee4005281e7267ba28c0a97d49572c967d4828118d604d78558b2",
         ".gitleaks.toml": "a04384819951305ac932bd0064da731acf23f7569d49cbebcc3efc91f5d609dc",
-        "tests/history_scan.py": "4d99b6af61208a4da74186b10cd4b0e935e104a2aa2797a45000cfcd1d1f41ac",
-        "tests/dependency_audit.py": "a3eec6d85a53ab64e9309ddb4da900c83f3cbe94481099565a7cb610a1d99935",
+        "tests/history_scan.py": "ea9f94318c350a82ab2df5ca2a8e1f111644b0636baecadc887d77d77718a4c6",
+        "tests/dependency_audit.py": "3df944948a4ae622ba92bdfb92c8ad7411f753569ce9f38bf7eaee535fb985cd",
     }
 
     def test_the_checks_change_only_on_purpose(self):
@@ -109,7 +115,7 @@ class Workflows(unittest.TestCase):
             with self.subTest(name):
                 self.assertTrue((ROOT / name).is_file(), f"{name} is gone")
                 text = (ROOT / name).read_text(encoding="utf-8")
-                says = hashlib.sha256(re.sub(r"(?m)@[0-9a-f]{40} # v\d+(\.\d+)*$", "@pin", text).encode("utf-8")).hexdigest()
+                says = hashlib.sha256(apart_from_pins(text).encode("utf-8")).hexdigest()
                 self.assertEqual(says, agreed, f"{name} changed. If that is meant, and no check or scan became weaker "
                                  f"by it, set its digest in AGREED to {says}.")
 
@@ -198,6 +204,14 @@ class Guard(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(SOUND.count(sound), 1)
                 self.assertNotEqual(problems(SOUND.replace(sound, broken)), [])
+
+    def test_only_another_pin_of_the_same_action_reads_the_same(self):
+        repinned = SOUND.replace(f"{COMMIT} # v5", f"{COMMIT[::-1]} # v6.1.0")
+        self.assertNotEqual(repinned, SOUND)
+        self.assertEqual(apart_from_pins(repinned), apart_from_pins(SOUND))
+        self.assertNotEqual(apart_from_pins(SOUND.replace("actions/setup-python@", "actions/setup-node@")), apart_from_pins(SOUND))
+        one, other = (SOUND.replace(RUN, f"- run: fetch octo/tool@{commit} # v1") for commit in (COMMIT, COMMIT[::-1]))
+        self.assertNotEqual(apart_from_pins(one), apart_from_pins(other))
 
 
 if __name__ == "__main__":

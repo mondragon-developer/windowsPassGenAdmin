@@ -4,9 +4,9 @@ SecurePass is a personal project maintained in spare time. Reports are read. The
 
 ## Reporting a vulnerability
 
-Use GitHub's private reporting: open the **Security** tab of this repository and choose **Report a vulnerability**.
+Use GitHub's private reporting: open the **Security** tab of this repository and choose **Report a vulnerability**. If that button is not there, open an issue that says only that you have something to report, and wait for an answer in it.
 
-Please do not open a public issue for something that could put a vault at risk. Do not include real passwords, passphrases or vault files in a report: a synthetic vault that shows the problem is enough.
+Please do not describe in public something that could put a vault at risk. Do not include real passwords, passphrases or vault files in a report: a synthetic vault that shows the problem is enough.
 
 ## Supported versions
 

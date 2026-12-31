@@ -9,9 +9,10 @@ answer shows that the advisory feed answered at all. So nothing here takes its w
 auditor is asked about one pin with a known advisory, and has to name it. Then each file is
 audited by itself, from the list of its pins without their conditions, and the answer has to name
 every one of them, each without an advisory. A package that a file pins at two versions, each for
-its own condition, is asked about in two lists, because the auditor refuses one that names it twice. A line of a file that says something else than a
-pin (a package by its address, another index, another file to read) cannot be audited this way, and
-is a problem by itself.
+its own condition, is asked about in two lists, because the auditor refuses one that names it
+twice. A line of a file that says something else than a pin, or than the hashes and the comment
+under one (a package by its address, another index, another file to read, a pin moved in from the
+margin), cannot be audited this way, and is a problem by itself.
 """
 import json
 from pathlib import Path
@@ -26,6 +27,7 @@ KNOWN = ("requests", "2.19.1", "PYSEC-2018-28")  # a pin, and an advisory it has
 AUDITOR = [sys.executable, "-m", "pip_audit"]
 OPTIONS = ["--strict", "--no-deps", "--disable-pip", "--progress-spinner", "off", "--format", "json"]
 PIN = r"([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?==([^\s;\\]+)"
+UNDER_A_PIN = r"\s+(--hash=sha256:[0-9a-f]+( \\)?|#.*)"  # all that may stand in from the margin: a hash of the pin above, a comment
 
 
 def canonical(name):
@@ -49,8 +51,9 @@ def lists(pinned):
 
 
 def unread(text):
-    """The lines of a compiled requirements file that say something and are not a pin."""
-    return [line for line in text.splitlines() if line and not line[0].isspace() and not line.startswith("#") and not re.match(PIN, line)]
+    """The lines of a compiled requirements file that say something and are neither a pin nor what may stand under one."""
+    return [line for line in text.splitlines()
+            if line.strip() and not line.startswith("#") and not re.match(PIN, line) and not re.fullmatch(UNDER_A_PIN, line)]
 
 
 def ask(auditor, pinned, scratch):
