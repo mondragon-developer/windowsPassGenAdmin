@@ -52,6 +52,14 @@ las de versiones anteriores.
 5. **Una sesión abierta se bloquea si alguien pone en lugar de la bóveda una
    copia más vieja.** No escribe nada y vuelve a pedir la frase.
 
+   *Corrección del 31 de diciembre de 2026, al cerrar la fase 2.* La frase es
+   cierta, pero promete más de lo que la aplicación da. En cuanto se vuelve a
+   escribir la frase, la aplicación toma la copia vieja como está, sin avisar.
+   Lo mismo pasa al cambiar la frase, al cambiar la ruta de la bóveda y al
+   abrir el archivo de nuevo. Y con dos pestañas, una sesión no sabe lo que la
+   otra guardó. El detalle y lo que se recomienda están en la sección 5 de
+   `design/2026-12-31-decisiones-fase-2.md`.
+
 ### Lo que la fase 1A había dejado para esta fase
 
 | Punto anotado en la fase 1A | Estado |
@@ -193,6 +201,12 @@ que se había anotado (sección 4, punto 1).
   Si alguien pone una copia vieja pero válida en lugar de la bóveda mientras la
   aplicación está cerrada, se abre con la frase. Una sesión ya abierta sí lo
   nota y se bloquea. El registro que lo impide llega con la sincronización.
+
+  *Corrección del 31 de diciembre de 2026, al cerrar la fase 2.* «Mientras la
+  aplicación está cerrada» se queda corto. Pasa en cada desbloqueo, y la
+  página se bloquea sola a los 30 segundos sin actividad. La sesión abierta lo
+  nota y se bloquea, pero el desbloqueo siguiente acepta la copia vieja. Ver
+  la sección 5 de `design/2026-12-31-decisiones-fase-2.md`.
 - **Cambiar la frase sin reemplazar la llave no deja fuera a quien conocía la
   anterior** y guardó una copia vieja del archivo. Por eso la aplicación
   pregunta (sección 1, punto 4).
