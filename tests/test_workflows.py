@@ -11,7 +11,8 @@ from pathlib import Path
 import re
 import unittest
 
-FOLDER = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+ROOT = Path(__file__).resolve().parents[1]
+FOLDER = ROOT / ".github" / "workflows"
 WORKFLOWS = sorted(path for path in FOLDER.glob("*") if path.suffix in (".yml", ".yaml"))
 USES = re.compile(r"\s*(- )?uses: [\w.-]+/[\w./-]+@[0-9a-f]{40} # v\d+(\.\d+)*")
 NOTE = r"(\s+#.*)?"  # what may follow a value on its line
@@ -90,20 +91,24 @@ class Workflows(unittest.TestCase):
             with self.subTest(workflow=path.name):
                 self.assertEqual(problems(path.read_text(encoding="utf-8")), [])
 
-    # What `Checks` says, with the versions of its pinned actions left out.
-    CHECKS = "7ef3496747efb2bef5c868208d69a973f30cb9f41976578ee7d239ad344a09a3"
+    # A digest of what `Checks` says, with the pins of its actions left out, and of what its scanner may ignore.
+    AGREED = {
+        ".github/workflows/ci.yml": "038efa30cd30afb06534105b62317e87de3c8aabffbcdea79e0f55487ccd0384",
+        ".gitleaks.toml": "f3c35c5cebf7b62dbb6b24770481a32abd3ee185abb117e0ce4879d188d9b33c",
+    }
 
     def test_the_checks_change_only_on_purpose(self):
         """A tripwire: whoever changes what runs on every pull request changes this test in the same commit.
 
         Another pin of the same action does not count, so that Dependabot's weekly proposals pass.
         """
-        self.assertIn("ci.yml", [path.name for path in WORKFLOWS])
-        text = (FOLDER / "ci.yml").read_text(encoding="utf-8")
-        says = hashlib.sha256(re.sub(r"(?m)@[0-9a-f]{40} # v\d+(\.\d+)*$", "@pin", text).encode("utf-8")).hexdigest()
-        self.assertEqual(says, self.CHECKS, f"`Checks` changed. If every pull request still gets the whole suite, the "
-                         f"packaged app on Windows and macOS, and every other job it had, set CHECKS to {says}.")
-
+        for name, agreed in self.AGREED.items():
+            with self.subTest(name):
+                self.assertTrue((ROOT / name).is_file(), f"{name} is gone")
+                text = (ROOT / name).read_text(encoding="utf-8")
+                says = hashlib.sha256(re.sub(r"(?m)@[0-9a-f]{40} # v\d+(\.\d+)*$", "@pin", text).encode("utf-8")).hexdigest()
+                self.assertEqual(says, agreed, f"{name} changed. If that is meant, and no check or scan became weaker "
+                                 f"by it, set its digest in AGREED to {says}.")
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 PYTHON = f"- uses: actions/setup-python@{COMMIT} # v5"

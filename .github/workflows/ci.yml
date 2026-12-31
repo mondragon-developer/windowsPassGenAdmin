@@ -74,17 +74,5 @@ jobs:
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           echo "${GITLEAKS_SHA256}  ${RUNNER_TEMP}/gitleaks.tar.gz" | sha256sum --check --strict
           tar --extract --gzip --file "$RUNNER_TEMP/gitleaks.tar.gz" --directory "$RUNNER_TEMP" gitleaks
-      - name: Prove that the scanner, with this configuration, reports a planted key
-        run: |
-          planted="$RUNNER_TEMP/planted"
-          git init --quiet "$planted"
-          openssl genrsa -out "$planted/throwaway.pem" 2048 2>/dev/null
-          git -C "$planted" add throwaway.pem
-          git -C "$planted" -c user.name=check -c user.email=check@example.invalid commit --quiet \
-            --message "A key made for this check and thrown away with the runner"
-          if "$RUNNER_TEMP/gitleaks" git --no-banner --redact --config .gitleaks.toml "$planted"; then
-            echo "The scanner did not report a planted private key."
-            exit 1
-          fi
-      - name: Scan every commit that was fetched
-        run: '"$RUNNER_TEMP/gitleaks" git --no-banner --redact --config .gitleaks.toml --log-opts="--all" .'
+      - name: Prove the scanner on planted keys, then scan every commit that was fetched
+        run: python3 tests/history_scan.py "$RUNNER_TEMP/gitleaks"
