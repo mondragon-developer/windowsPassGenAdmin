@@ -89,10 +89,18 @@ class Workflows(unittest.TestCase):
             with self.subTest(workflow=path.name):
                 self.assertEqual(problems(path.read_text(encoding="utf-8")), [])
 
-    def test_a_workflow_checks_every_pull_request(self):
-        on_pull_requests = [path.name for path in WORKFLOWS
-                            if re.search(r"(?m)^  pull_request:", path.read_text(encoding="utf-8"))]
-        self.assertIn("ci.yml", on_pull_requests)
+    def test_every_pull_request_is_checked(self):
+        self.assertIn("ci.yml", [path.name for path in WORKFLOWS])
+        text = (FOLDER / "ci.yml").read_text(encoding="utf-8")
+        # Every pull request starts the workflow: its trigger takes no filter.
+        self.assertRegex(text, r"(?m)^on:\n  pull_request:\n  \S")
+        # The checks are there, on both systems, and nothing but the weekly run skips a job or lets it fail quietly.
+        for line in ("        run: python -W error -m unittest discover -s tests -v",
+                     "        run: python tests/run_native.py --browser",
+                     "        os: [windows-latest, macos-latest]"):
+            self.assertIn(line + "\n", text)
+        self.assertEqual(set(re.findall(r"(?m)^ *if:.*$", text)), {"    if: github.event_name != 'schedule'"})
+        self.assertNotIn("continue-on-error", text)
 
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
