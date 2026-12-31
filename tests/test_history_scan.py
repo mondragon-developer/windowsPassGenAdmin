@@ -1,6 +1,7 @@
 """`history_scan.py`: a run of the scanner counts only when it shows what it must."""
 import contextlib
 import io
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -9,7 +10,7 @@ import unittest
 from unittest import mock
 
 import history_scan
-from history_scan import LEAKS, git, main, trouble
+from history_scan import LEAKS, git, main, plain, plant, trouble
 
 CLEAN = "3:42PM INF 148 commits scanned.\n3:42PM INF scanned ~2546755 bytes (2.55 MB) in 781ms\n3:42PM INF no leaks found\n"
 KEY = dict(RuleID="private-key", StartLine=1, Commit="0123456789abcdef0123", Secret="REDACTED")
@@ -79,6 +80,8 @@ import json, os, pathlib, sys
 asked = {"--ignore-gitleaks-allow", "--exit-code=42", "--redact", "--log-opts=--all --diff-merges=first-parent --text"}
 if not asked <= set(sys.argv):
     sys.exit("the scanner was not asked for " + ", ".join(sorted(asked - set(sys.argv))))
+if "--config" not in sys.argv or pathlib.Path(sys.argv[sys.argv.index("--config") + 1]).name != ".gitleaks.toml":
+    sys.exit("the scanner was not given the configuration of the repository")
 how = os.environ["STAND_IN"]
 keys = [] if how == "blind" else sorted(path.as_posix() for path in pathlib.Path(".").rglob("*.pem"))
 found = [dict(File=name, RuleID="private-key", StartLine=1, Commit="0" * 40) for name in keys]
@@ -89,6 +92,17 @@ pathlib.Path(report).write_text(json.dumps(found), encoding="utf-8")
 print("1:00PM INF 2 commits scanned.")
 sys.exit(42 if found else 0)
 '''
+
+
+class Plain(unittest.TestCase):
+    """Git runs as it comes, whatever the machine or a hook around the script has set."""
+
+    def test_nothing_of_the_machine_or_of_a_hook_reaches_git(self):
+        given = {"PATH": "/usr/bin", "HOME": "/home/someone", "GIT_DIR": "/work/.git", "GIT_INDEX_FILE": "/work/.git/index.lock", "GIT_TRACE": "1"}
+        self.assertEqual(plain(given), {
+            "PATH": "/usr/bin", "HOME": "/home/someone", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_COUNT": "2",
+            "GIT_CONFIG_KEY_0": "core.excludesFile", "GIT_CONFIG_VALUE_0": os.devnull,
+            "GIT_CONFIG_KEY_1": "core.attributesFile", "GIT_CONFIG_VALUE_1": os.devnull})
 
 
 @unittest.skipUnless(shutil.which("git"), "makes throwaway repositories with git")
@@ -115,6 +129,14 @@ class Run(unittest.TestCase):
         with mock.patch.dict(history_scan.PLAIN, STAND_IN=how), contextlib.redirect_stdout(io.StringIO()) as said:
             status = main([sys.executable, str(self.stand_in)], repository or self.repository)
         return status, said.getvalue()
+
+    def test_the_proof_repository_holds_every_trap(self):
+        planted = self.scratch / "planted"
+        planted.mkdir()
+        self.assertEqual(plant(planted, self.repository), ["throwaway.pem", "src/throwaway.pem", "merged.pem"])
+        self.assertEqual((planted / ".gitattributes").read_text(encoding="utf-8"), "* -diff\n")
+        self.assertTrue((planted / "merged.pem").read_text(encoding="utf-8").splitlines()[0].endswith(" # gitleaks:allow"))
+        self.assertEqual(git(planted, "log", "--merges", "--diff-merges=first-parent", "--name-only", "--format="), "merged.pem")
 
     def test_a_scanner_that_reports_the_planted_keys_and_nothing_else_passes(self):
         status, said = self.run_with("honest")

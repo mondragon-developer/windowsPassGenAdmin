@@ -24,8 +24,18 @@ ROOT = Path(__file__).resolve().parents[1]
 LEAKS = 42  # the status asked of the scanner for "leaks found", so that no failure of its own passes for one
 OPTIONS = ["--no-banner", "--no-color", "--redact", "--ignore-gitleaks-allow", f"--exit-code={LEAKS}",
            "--log-opts=--all --diff-merges=first-parent --text", "--report-format=json"]
-# Git as it comes, whatever this machine's own settings say about colours, hooks or files to leave out.
-PLAIN = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
+
+def plain(environment):
+    """The environment for git as it comes: none of this machine's settings, and none of the variables by which
+    a hook or a caller points git at a repository of its own, which the throwaway commits would otherwise land in."""
+    kept = {name: value for name, value in environment.items() if not name.startswith("GIT_")}
+    return dict(kept, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_COUNT="2",
+                GIT_CONFIG_KEY_0="core.excludesFile", GIT_CONFIG_VALUE_0=os.devnull,
+                GIT_CONFIG_KEY_1="core.attributesFile", GIT_CONFIG_VALUE_1=os.devnull)
+
+
+PLAIN = plain(os.environ)
 
 
 def git(folder, *words):
@@ -40,7 +50,8 @@ def key_shaped(first_line_ends=""):
 
 def plant(folder, root):
     """Makes the throwaway repository in `folder` and returns the files the scanner has to report in it."""
-    places = ["throwaway.pem"] + [f"{name}/throwaway.pem" for name in git(root, "ls-tree", "-r", "-d", "--name-only", "HEAD").splitlines()]
+    folders = git(root, "ls-tree", "-r", "-d", "--name-only", "-z", "HEAD").split("\0")
+    places = ["throwaway.pem"] + [f"{name}/throwaway.pem" for name in folders if name]
     git(folder, "init", "--quiet")
     git(folder, "config", "user.name", "check")
     git(folder, "config", "user.email", "check@example.invalid")
@@ -48,14 +59,14 @@ def plant(folder, root):
     for place in places:
         (folder / place).parent.mkdir(parents=True, exist_ok=True)
         (folder / place).write_text(key_shaped(), encoding="utf-8")
-    git(folder, "add", "--all")
+    git(folder, "add", "--all", "--force")
     git(folder, "commit", "--quiet", "--message", "Random digits shaped like a key, in every directory")
     git(folder, "checkout", "--quiet", "-b", "side")
     git(folder, "commit", "--quiet", "--allow-empty", "--message", "A side branch")
     git(folder, "checkout", "--quiet", "-")
     git(folder, "merge", "--quiet", "--no-ff", "--no-commit", "side")
     (folder / "merged.pem").write_text(key_shaped(" # gitleaks:allow"), encoding="utf-8")
-    git(folder, "add", "--all")
+    git(folder, "add", "--all", "--force")
     git(folder, "commit", "--quiet", "--message", "The same, added by a merge commit alone, on a line that asks to be ignored")
     return places + ["merged.pem"]
 

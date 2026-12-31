@@ -96,7 +96,7 @@ class Workflows(unittest.TestCase):
     AGREED = {
         ".github/workflows/ci.yml": "038efa30cd30afb06534105b62317e87de3c8aabffbcdea79e0f55487ccd0384",
         ".gitleaks.toml": "a04384819951305ac932bd0064da731acf23f7569d49cbebcc3efc91f5d609dc",
-        "tests/history_scan.py": "31f0d6ebf35c615a1b0fd8677773a91d83a1087fd12812efcf2c8fb557bbd6ec",
+        "tests/history_scan.py": "4d99b6af61208a4da74186b10cd4b0e935e104a2aa2797a45000cfcd1d1f41ac",
     }
 
     def test_the_checks_change_only_on_purpose(self):
