@@ -1,6 +1,6 @@
 # Fase 1A: decisiones tomadas y pendientes
 
-Fecha: 2026-12-30 · Plan: `design/plans/2026-12-30-phase-1a-vault4-codec.md` ·
+Fecha: 2026-12-30, actualizado el 2026-12-31 · Plan: `design/plans/2026-12-30-phase-1a-vault4-codec.md` ·
 Formato resultante: `design/vault4-format.md`
 
 Este documento reúne las decisiones que se tomaron en nombre del dueño del
@@ -20,7 +20,7 @@ La aplicación todavía no lo usa: conectarlo es la fase 1B.
 | `src/vault4/layout.py` | Los bytes del archivo y el encabezado en su única forma válida |
 | `src/vault4/codec.py` | Crear, abrir, guardar, cambiar la frase y rotar la llave |
 | `tests/test_vault4.py`, `tests/test_vault4_vectors.py` | 47 pruebas del paquete |
-| `tests/vault4_vectors.py`, `tests/vectors/vault4.json` | 9 archivos de ejemplo que deben abrir y 47 que deben rechazarse |
+| `tests/vault4_vectors.py`, `tests/vectors/vault4.json` | 9 archivos de ejemplo que deben abrir y 48 que deben rechazarse |
 | `design/vault4-format.md` | La descripción exacta del formato para cualquier implementación |
 
 ## 2. Cómo se comprobó
@@ -30,12 +30,16 @@ La aplicación todavía no lo usa: conectarlo es la fase 1B.
   que usa el proyecto.
 - Un decodificador escrito solo a partir del documento del formato, sin código del
   proyecto, abre los 9 archivos válidos, los reconstruye byte por byte y rechaza los
-  47 inválidos por la razón indicada.
+  48 inválidos por la razón indicada.
 - Dos implementaciones escritas por separado producen exactamente los mismos
   archivos.
 - La revisión final abrió y reconstruyó los archivos también con JavaScript, y no
   encontró ningún archivo que un lector aceptara y el otro rechazara entre unos
   10 000 archivos alterados.
+- Los retoques del 2026-12-31 tuvieron su propia revisión independiente, que
+  comparó el código con el documento del formato punto por punto. No pidió
+  cambios en el código; encontró que una prueba dejaba pasar tres formas de
+  romper la regla de R30, y eso se corrigió y se comprobó sembrando cada defecto.
 
 ## 3. Decisiones tomadas, en orden
 
@@ -66,7 +70,7 @@ La aplicación todavía no lo usa: conectarlo es la fase 1B.
 
 | N.º | Decisión | Por qué | Qué cuesta si está mal |
 |---|---|---|---|
-| — | Cada commit lleva la firma del modelo que lo escribió | Es el autor real | Las firmas nombran otro modelo |
+| — | Cada commit llevaba el nombre del modelo que lo escribió. Sustituida el 2026-12-31 por la decisión del dueño (sección 4) | — | — |
 | R19 | Sustituida por R22 | — | — |
 | R20 | Un ejemplo incluye una frase con letra de ancho completo y espacio ideográfico | Sin él, un cliente con la normalización equivocada pasaba todos los ejemplos | Quitar una variante |
 | R21 | Un ejemplo guarda una contraseña con un carácter descompuesto | Fija que las contraseñas guardadas nunca se alteran | Cambiar un valor |
@@ -97,8 +101,10 @@ La aplicación todavía no lo usa: conectarlo es la fase 1B.
 | R31 | Una bóveda abierta recuerda si la abrió la frase, y `may_replace` aplica la regla de R30 | Así la fase 1B no puede olvidarse de la regla | Cambiar una función |
 | R32 | Una rotación reinicia el número de revisión en 1 | Es la salida si alguien publica un archivo con la revisión máxima | Cambian los archivos de ejemplo |
 | R33 | La escritura del encabezado se compara antes de mirar los rangos, y los ajustes deben caber en un entero exacto | Dos lectores dan siempre la misma clase de error | Cambiar el orden de dos comprobaciones |
-| R34 | 11 ejemplos de rechazo más, y un guardado y un cambio de frase después de la rotación | Fijan lo que los ejemplos todavía no cubrían | Más ejemplos que mantener |
+| R34 | 12 ejemplos de rechazo más, y un guardado y un cambio de frase después de la rotación | Fijan lo que los ejemplos todavía no cubrían | Más ejemplos que mantener |
 | R35 | Los retoques se hicieron como una sola tarea con una revisión, sin otra revisión de toda la rama | El cambio es pequeño y la revisión cubre todo su alcance | Una revisión menos de lo habitual |
+| R36 | La prueba de la regla de R30 cambia el identificador de la bóveda, el de la llave y la época uno por uno | La revisión mostró que, cambiados solo juntos, una regla que olvidara uno de los tres seguía pasando la prueba | Nada: son tres comprobaciones más |
+| R37 | Un ejemplo de rechazo para un ajuste con valor negativo | Sin él, un lector que solo comprobara «entero exacto» respondería «ajustes no admitidos» donde Python responde «archivo inválido» | Un ejemplo más que mantener |
 
 ## 4. Decisiones del dueño (2026-12-31)
 
@@ -109,7 +115,8 @@ La aplicación todavía no lo usa: conectarlo es la fase 1B.
    «¿sospechas que alguien conoce tu frase?» y rota solo si la respuesta es sí. Se
    construye en la fase 1B.
 2. **Los commits no llevan enlace a la sesión ni nombre de modelo.** **Decidido:**
-   se quitaron de los commits de esta rama y no se añaden a los nuevos.
+   se quitaron de los mensajes de los commits de esta rama y no se añaden a los
+   nuevos. El contenido, las fechas y el autor de cada commit no cambiaron.
 
 ## 5. Límites conocidos
 
@@ -128,9 +135,11 @@ La aplicación todavía no lo usa: conectarlo es la fase 1B.
 
 ### Retoques del formato: hechos el 2026-12-31
 
-1. La regla de R30 está en el código (`codec.may_replace`) y fijada con una prueba.
-2. Los ejemplos de rechazo que faltaban: contador en 0 o en 2^53, fecha negativa o
-   de 2^53, identificador de entrada en mayúsculas o de otra longitud.
+1. La regla de R30 está en el código (`codec.may_replace`) y fijada con una prueba
+   que cambia cada dato del encabezado por separado.
+2. Los ejemplos de rechazo que faltaban: contador en 0 o en 2^53; ajuste negativo,
+   con decimales o de 2^53; encabezado mal escrito y fuera de rango a la vez; fecha
+   negativa o de 2^53; identificador de entrada en mayúsculas o de otra longitud.
 3. Un guardado y un cambio de frase después de una rotación, en pruebas y ejemplos.
 4. La escritura del encabezado se compara antes de comprobar los rangos.
 5. Una rotación reinicia el número de revisión.
@@ -145,13 +154,21 @@ La aplicación todavía no lo usa: conectarlo es la fase 1B.
   ausencia de derivación con archivos truncados y el límite exacto de 16 MiB.
 - Descartados por la revisión final: anotar los tipos de `keys.py`, que `pack`
   valide un argumento nulo y ahorrar derivaciones en el generador de ejemplos.
+- Un comentario de `codec.py` dice que la comparación de escritura rechaza `1.0`
+  en el contenido; lo rechaza la comprobación de enteros, que va antes. El
+  resultado es el mismo.
 
 ### Para la fase 1B
 
 - Leer cada archivo escrito antes de reemplazar el que está en disco.
 - Guardar fuera del archivo la última revisión, época y llave de confianza, y no
   guardar nada tomado de un encabezado sin abrir.
-- Aplicar la regla de la sección 7 para archivos abiertos con una llave en sesión.
+- Usar `codec.may_replace` para decidir si un archivo recibido sustituye al de
+  confianza, y bloquear la sesión cuando lo rechace.
+- Obtener cada bóveda abierta de una función de apertura. No construirla ni
+  copiarla a mano: la marca de «abierta con la frase» se copiaría con ella.
+- Al cambiar la frase, preguntar «¿sospechas que alguien conoce tu frase?» y hacer
+  una rotación completa si la respuesta es sí (sección 4).
 - No registrar nunca trazas de error con variables: contienen la llave y la frase.
 - Política de la frase, incluida la regla de Unicode.
 - Migración desde `VAULT3`, bloqueo de archivos y empaquetado.
@@ -162,10 +179,18 @@ La aplicación todavía no lo usa: conectarlo es la fase 1B.
   hechas a partir del mismo.
 - El protocolo de la prueba de bóveda abierta, que hoy es un valor fijo.
 
+### Para la fase de la app web
+
+- Añadir a los archivos de ejemplo casos de la regla «qué archivo es más nuevo»
+  (sección 7 del formato). Hoy dos implementaciones podrían discrepar en esa
+  regla sin que falle ningún ejemplo.
+
 ### Para la fase de endurecimiento del repositorio
 
 - Identificadores personales que ya estaban en el repositorio, fuera de este
   cambio.
+- Decidir si se reescribe la historia de `master` antes de publicar: un commit
+  anterior a este trabajo nombra un modelo en su mensaje.
 - Que las pruebas corran en cada solicitud de fusión, y proteger `master`.
 - Excluir `tests/vectors/vault4.json` del detector de secretos: sus llaves y
   contraseñas son datos de prueba publicados.
