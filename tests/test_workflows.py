@@ -102,7 +102,7 @@ class Workflows(unittest.TestCase):
     AGREED = {
         ".github/workflows/ci.yml": "0d147075769ee4005281e7267ba28c0a97d49572c967d4828118d604d78558b2",
         ".gitleaks.toml": "a04384819951305ac932bd0064da731acf23f7569d49cbebcc3efc91f5d609dc",
-        "tests/history_scan.py": "ea9f94318c350a82ab2df5ca2a8e1f111644b0636baecadc887d77d77718a4c6",
+        "tests/history_scan.py": "08efb56f72a582f94abc6de4178317b973d26409b6cb118c520f1fff38704a03",
         "tests/dependency_audit.py": "3df944948a4ae622ba92bdfb92c8ad7411f753569ce9f38bf7eaee535fb985cd",
     }
 

@@ -6,7 +6,8 @@ Left to itself the scanner fails open: it ends in success when git could not be 
 look at what a merge commit adds or at a file that git was told not to show, a comment on a line
 makes it look away, and any failure of its own passes for a finding. It also reads the files of the
 commits and nothing else, and of those only the ones written as text it can read. So nothing here
-takes its word, and what it does not read is read for it.
+takes its word, and most of what it does not read is read for it. The last lines of this note say
+what is left unread.
 
 A run counts only when it shows what it must. First the scanner is given a throwaway repository
 with a block shaped like a private key in every directory this repository has, one more that only a
@@ -17,8 +18,17 @@ times without a finding, without an error, and having read what it was given.
 
 Two things that no rule of the scanner covers are checked here. Every file of every commit has to
 be UTF-8 text, which is all the scanner is sure to read, unless it is listed in BINARY. And no
-commit on the way to this one, and no tag on one of them, may carry an address that is not a
-no-reply address.
+commit on the way to this one, and no tag on one of them, may have an author, committer or tagger
+address that is not a no-reply address.
+
+What is left unread. The scanner's own rules pass over a file because of its name, whatever it
+holds: among them the lock files of npm, yarn, pnpm, Pipenv and Poetry, images such as PNG, JPEG
+and SVG, fonts, PDF and Word documents, `.bin` files, `go.sum`, what stands under `node_modules`,
+a few libraries by name, such as jQuery, and its own configuration. On 2026-12-31 that was three
+of the files this repository had ever held: `.gitleaks.toml`, the test vectors that it exempts on
+purpose, and one icon. The planted files have a name of their own, so the proof does not show which
+names are passed over. And an address written in a file, or in what a commit says, is not looked
+for: only the three addresses that git keeps for a commit and a tag are.
 """
 import json
 import os
