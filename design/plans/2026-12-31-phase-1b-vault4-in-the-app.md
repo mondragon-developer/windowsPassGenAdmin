@@ -265,7 +265,7 @@ git commit -m "Add the file layer of VAULT4: a held key reads and writes only wh
 
 Any other value of `VAULT_FORMAT` or `PENDING_FORMAT` raises `VaultError("This profile was written by a newer SecurePass. Update the app.")` from every operation, before anything is read or written.
 
-**What a passphrase change does** (`change_pin`). First every registered vault is read and its successor built with `vaults.successor(data, current, new, rotate=rotate, legacy=<an older profile with exactly one registered file>)`, and each row is compared with `expected` when given. Only then:
+**What a passphrase change does** (`change_pin`). First every registered vault is read and its successor built with `vaults.successor(data, current, new, rotate=rotate, legacy=<a profile from before 1.2.1 with exactly one registered file; see "Amended after the final review">)`, and each row is compared with `expected` when given. Only then:
 
 | Profile | Vaults | Commit |
 |---|---|---|
@@ -510,3 +510,21 @@ git rm -r -q design/plans/2026-12-31-phase-1b-tests
 git add web/index.html web/app.js tests/browser_smoke.py tests/browser_native.py README.md
 git commit -m "Ask about suspicion and about the passphrase of another vault in the web interface"
 ```
+
+---
+
+## Amended after the final review
+
+The review of the whole branch asked for three fixes, and the plan's author added two small ones from its list of minor findings. One agent made them in one commit. The tests were amended by the plan's author and handed over outside the repository.
+
+1. **Records without authentication are read only for a profile from before 1.2.1.** The plan gave `legacy` to every older profile with one registered file. That includes every single-file profile of 1.2.1 and 1.2.2, whose file 1.2.2 itself read strictly: plain records put in the place of such a vault would have been adopted by the upgrade under the owner's passphrase. `legacy` now also needs what 1.2.2 itself took for a profile to upgrade: a plain PIN in the settings (`APP_PIN`), or a verifier that does not begin with `pbkdf2_sha256$600000$`. `_review` in `src/password_utils.py` decides it, and a helper names the condition.
+2. **An edit belongs to the list it was opened from.** The page stays usable while the native file chooser is open, so an edit could be started on one list and saved after another file had been opened: it was written into that other file, at the same position. `hideSensitiveUI()` and `displayPasswords()` in `web/app.js` now begin with `closeEdit()`.
+3. **A passphrase that may be known cannot be kept.** With the answer "Yes" and a new passphrase equal to the current one, the key was replaced and the old passphrase still opened the new file. `store.same_passphrase(first, second)` says whether two typings are one passphrase to a vault: it compares `vault4.keys.normalize` of both, and is false when either is no passphrase at all. `POST /api/pin/change` with `suspected` true then answers 400 "Choose a new passphrase. The current one may be known." before anything is changed, and the page shows the same message before it asks for the review. Without suspicion the passphrase may stay. README, "Change the master passphrase", step 3, gains after "every listed vault also gets a new key.": "In that case the new passphrase must differ from the current one."
+4. **The settings file survives an edit by hand.** A refusal may now ask for one. `_read_env_file` reads the file as `utf-8-sig`, so a byte-order mark before the first key is ignored, and a file that is not UTF-8 raises `VaultError("Invalid configuration. Check your backup.")` instead of an unhandled decoding error.
+5. **Texts that were no longer true.**
+   - README, upgrade step 3: "follow the rotation procedure below" becomes "follow \"Change the master passphrase\" below".
+   - README, "Security boundaries": "The shared writer refuses saves without a qualifying passphrase." becomes "The shared writer saves only with the key of a vault that was opened with its passphrase."
+   - The upgrade dialog of the page ends with "You may keep your passphrase if it already has 15–256 characters." in place of "Use a unique new passphrase of 15–256 characters."; the dialog of an ordinary change keeps its text.
+   - The comment above `requires_upgrade` in `change()` of `src/web_app.py` reads "An older profile, or a passphrase below today's rule, can only be upgraded."
+
+Expected after these: `python -m unittest discover -s tests -v`: 137 tests, OK (42 in `Storage`, 23 in `Web`), and `python tests/browser_smoke.py`: `Browser smoke passed.`
