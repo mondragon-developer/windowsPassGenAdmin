@@ -89,6 +89,11 @@ class Workflows(unittest.TestCase):
             with self.subTest(workflow=path.name):
                 self.assertEqual(problems(path.read_text(encoding="utf-8")), [])
 
+    def test_a_workflow_checks_every_pull_request(self):
+        on_pull_requests = [path.name for path in WORKFLOWS
+                            if re.search(r"(?m)^  pull_request:", path.read_text(encoding="utf-8"))]
+        self.assertIn("ci.yml", on_pull_requests)
+
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 PYTHON = f"- uses: actions/setup-python@{COMMIT} # v5"
