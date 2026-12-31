@@ -7,6 +7,7 @@ from .password_utils import (
     set_password_file_path,
     has_pin,
     set_pin,
+    unlock,
     verify_pin,
 )
 
@@ -18,5 +19,6 @@ __all__ = [
     'set_password_file_path',
     'has_pin',
     'set_pin',
+    'unlock',
     'verify_pin',
 ]
