@@ -80,6 +80,10 @@ def _default_params():
     _step(vector, "change_passphrase",
           vault4.change_passphrase(_last(vector), OTHER_PHRASE, params=params, rng=rng), OTHER_PHRASE)
     _step(vector, "rotate", vault4.rotate(_last(vector), OTHER_PHRASE, params=params, rng=rng), OTHER_PHRASE)
+    rotated = _last(vector)
+    _step(vector, "save", vault4.save(rotated, rotated.entries[::-1], rng=rng), OTHER_PHRASE)
+    _step(vector, "change_passphrase",
+          vault4.change_passphrase(_last(vector), PHRASE, params=params, rng=rng), PHRASE)
     return vector
 
 
@@ -111,6 +115,7 @@ def _header_cases(data):
     raw, header = parts.header, json.loads(parts.header)
     salt = header["slot"]["salt"].encode("ascii")
     alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    memory = f'"m":{header["slot"]["m"]}'.encode("ascii")
     spare_bits = salt[:-3] + bytes([alphabet[alphabet.index(salt[-3]) + 1]]) + b"=="
 
     def with_header(new):
@@ -139,6 +144,15 @@ def _header_cases(data):
         ("header-id-uppercase", top(vault_id=header["vault_id"].upper()), "invalid", "header"),
         ("header-unknown-field", top(x=1), "invalid", "header"),
         ("header-lanes-boolean", slot(p=True), "invalid", "header"),
+        ("header-epoch-zero", top(epoch=0), "invalid", "header"),
+        ("header-epoch-not-safe", top(epoch=2**53), "invalid", "header"),
+        ("header-revision-zero", top(revision=0), "invalid", "header"),
+        ("header-revision-not-safe", top(revision=2**53), "invalid", "header"),
+        ("header-memory-as-float", with_header(_swap(raw, memory, memory + b".0")), "invalid", "header"),
+        ("header-memory-not-safe", slot(m=2**53), "invalid", "header"),
+        ("header-misspelled-and-out-of-range",
+         with_header(json.dumps({**header, "slot": {**header["slot"], "m": 1024}}).encode("ascii")),
+         "invalid", "header"),
         ("memory-too-small", slot(m=19_455), "settings", "header"),
         ("memory-above-ceiling", slot(m=262_145), "settings", "header"),
         ("memory-too-large", slot(m=2**40), "settings", "header"),
@@ -181,6 +195,10 @@ def _forged_cases(data, master_key):
         ("payload-keys-unsorted", _compact({"entries": [dict(sorted(entry.items(), reverse=True))]})),
         ("payload-escaped-non-ascii", _swap(good, "\u00e9".encode("utf-8"), b"\\u00e9")),
         ("payload-lone-surrogate", _swap(good, "caf\u00e9-user".encode("utf-8"), b"\\ud800")),
+        ("payload-updated-negative", holding({**entry, "updated": -1})),
+        ("payload-updated-not-safe", holding({**entry, "updated": 2**53})),
+        ("payload-id-uppercase", holding({**entry, "id": entry["id"].upper()})),
+        ("payload-id-wrong-length", holding({**entry, "id": entry["id"][:-2]})),
     ]
     return ([(name, sealed(b'{"entries":[]}', **claims), "authenticate", "slot") for name, claims in slots]
             + [(name, sealed(payload), "invalid", "payload") for name, payload in payloads])

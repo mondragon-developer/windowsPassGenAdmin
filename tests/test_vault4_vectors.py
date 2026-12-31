@@ -30,6 +30,13 @@ INVALID = {
     "header-id-uppercase": ("invalid", "header"),
     "header-unknown-field": ("invalid", "header"),
     "header-lanes-boolean": ("invalid", "header"),
+    "header-epoch-zero": ("invalid", "header"),
+    "header-epoch-not-safe": ("invalid", "header"),
+    "header-revision-zero": ("invalid", "header"),
+    "header-revision-not-safe": ("invalid", "header"),
+    "header-memory-as-float": ("invalid", "header"),
+    "header-memory-not-safe": ("invalid", "header"),
+    "header-misspelled-and-out-of-range": ("invalid", "header"),
     "memory-too-small": ("settings", "header"),
     "memory-above-ceiling": ("settings", "header"),
     "memory-too-large": ("settings", "header"),
@@ -52,6 +59,10 @@ INVALID = {
     "payload-keys-unsorted": ("invalid", "payload"),
     "payload-escaped-non-ascii": ("invalid", "payload"),
     "payload-lone-surrogate": ("invalid", "payload"),
+    "payload-updated-negative": ("invalid", "payload"),
+    "payload-updated-not-safe": ("invalid", "payload"),
+    "payload-id-uppercase": ("invalid", "payload"),
+    "payload-id-wrong-length": ("invalid", "payload"),
 }
 
 
@@ -94,10 +105,12 @@ class Vectors(unittest.TestCase):
         # Only passphrases are normalized: entry text must come back exactly as it was stored.
         self.assertTrue(any("n\u0303" in entry["password"] for entry in second["entries"]))
         self.assertEqual((third["entries"], third["steps"], third["epoch"], third["revision"]), ([], [], 1, 1))
-        saved, changed, rotated = first["steps"]
-        self.assertEqual([step["op"] for step in first["steps"]], ["save", "change_passphrase", "rotate"])
-        self.assertEqual([step["revision"] for step in first["steps"]], [2, 3, 4])
-        self.assertEqual([first["epoch"]] + [step["epoch"] for step in first["steps"]], [1, 1, 1, 2])
+        saved, changed, rotated, resaved, rechanged = first["steps"]
+        self.assertEqual([step["op"] for step in first["steps"]],
+                         ["save", "change_passphrase", "rotate", "save", "change_passphrase"])
+        # The revision counts writes inside an epoch, so a rotation starts it again at 1.
+        self.assertEqual([step["revision"] for step in first["steps"]], [2, 3, 1, 2, 3])
+        self.assertEqual([first["epoch"]] + [step["epoch"] for step in first["steps"]], [1, 1, 1, 2, 2, 2])
         self.assertEqual(len(saved["entries"]), len(first["entries"]) + 1)
         self.assertEqual((saved["master_key"], saved["key_id"]), (first["master_key"], first["key_id"]))
         self.assertNotEqual(changed["passphrase"], first["passphrase"])
@@ -105,6 +118,12 @@ class Vectors(unittest.TestCase):
         self.assertNotEqual(rotated["master_key"], changed["master_key"])
         self.assertNotEqual(rotated["key_id"], changed["key_id"])
         self.assertNotEqual(rotated["server_auth"], changed["server_auth"])
+        # Writing goes on after the rotation, under the new key.
+        self.assertEqual(resaved["entries"], rotated["entries"][::-1])
+        for later in (resaved, rechanged):
+            self.assertEqual((later["master_key"], later["key_id"]), (rotated["master_key"], rotated["key_id"]))
+        self.assertEqual(rechanged["passphrase"], first["passphrase"])
+        self.assertNotEqual(rechanged["slot_key"], resaved["slot_key"])
 
     def test_valid_vectors_open_and_expose_expected_keys(self):
         for vector in self.vectors["valid"]:

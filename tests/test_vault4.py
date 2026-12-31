@@ -245,12 +245,19 @@ class Layout(unittest.TestCase):
                variant(slot__nonce=base64.b64encode(bytes(11)).decode()),
                variant(slot__wrapped=base64.b64encode(bytes(47)).decode()),
                variant(slot__wrapped=base64.b64encode(bytes(49)).decode()),
-               # A setting of the wrong type is a malformed header, not an unsupported setting.
-               variant(slot__p=True), variant(slot__m="65536"), variant(slot__t=2.0), variant(slot__m=None)]
+               # A setting of the wrong type is a malformed header, not an unsupported setting,
+               variant(slot__p=True), variant(slot__m="65536"), variant(slot__t=2.0), variant(slot__m=None),
+               # and so is one that a browser could not hold exactly, or a negative one.
+               variant(slot__m=2**53), variant(slot__t=-1),
+               # A misspelled header is malformed even when its settings are also out of range.
+               json.dumps(json.loads(variant(slot__m=1024))).encode(),
+               variant(slot__m=1024).replace(b'"m":1024', b'"m":1024.0'),
+               raw.replace(b'"m":19456', b'"m":19456.0')]
         for value in bad:
             with self.assertRaisesRegex(VaultError, "Invalid vault"):
                 layout.decode_header(value)
         for value in (variant(slot__m=19_455), variant(slot__m=262_145), variant(slot__m=2**40),
+                      variant(slot__m=2**53 - 1), variant(slot__m=0), variant(slot__t=0), variant(slot__p=0),
                       variant(slot__t=1), variant(slot__t=9), variant(slot__p=2), variant(slot__p=4)):
             with self.assertRaisesRegex(VaultError, "Unsupported key settings"):
                 layout.decode_header(value)
@@ -381,6 +388,7 @@ class Codec(unittest.TestCase):
         self.assertIs(vault4.server_auth, keys.server_auth)
         self.assertIs(vault4.new_entry, entries.new_entry)
         self.assertIs(vault4.not_older, layout.not_older)
+        self.assertIs(vault4.may_replace, codec.may_replace)
         self.assertEqual(vault4.PREFIX, b"[VAULT4]")
 
     def test_plaintext_never_appears_in_file_or_repr(self):
@@ -582,14 +590,26 @@ class Codec(unittest.TestCase):
         after = codec.open_with_passphrase(rotated, PHRASE)
         self.assertNotEqual(after.master_key, self.opened.master_key)
         self.assertNotEqual(after.header.key_id, self.opened.header.key_id)
+        # A rotation starts a new epoch, and the revision counts from 1 again inside it.
         self.assertEqual((after.header.vault_id, after.header.epoch, after.header.revision, after.entries),
-                         (self.opened.header.vault_id, 2, 2, self.items))
+                         (self.opened.header.vault_id, 2, 1, self.items))
         self.assertNotEqual(vault4.server_auth(after.master_key), vault4.server_auth(self.opened.master_key))
-        self.assertEqual(codec.open_with_passphrase(codec.rotate(after, NEXT, params=FAST), NEXT).header.epoch, 3)
+        again = codec.open_with_passphrase(codec.rotate(after, NEXT, params=FAST), NEXT).header
+        self.assertEqual((again.epoch, again.revision), (3, 1))
         # The slot written before the rotation is bound to the old key id and epoch and opens nothing here.
         old_slot = json.loads(layout.unpack(self.data).header)["slot"]
         with self.assertRaisesRegex(VaultError, "Cannot authenticate"):
             codec.open_with_passphrase(reheadered(rotated, slot=old_slot), PHRASE)
+
+    def test_writing_goes_on_after_a_rotation(self):
+        rotated = codec.open_with_passphrase(codec.rotate(self.opened, PHRASE, params=FAST), PHRASE)
+        saved = codec.open_with_passphrase(codec.save(rotated, self.items[:1]), PHRASE)
+        self.assertEqual((saved.header.epoch, saved.header.revision, saved.entries), (2, 2, self.items[:1]))
+        self.assertEqual((saved.master_key, saved.header.slot), (rotated.master_key, rotated.header.slot))
+        changed = codec.open_with_passphrase(codec.change_passphrase(saved, NEXT, params=FAST), NEXT)
+        self.assertEqual((changed.header.epoch, changed.header.revision, changed.header.key_id),
+                         (2, 3, rotated.header.key_id))
+        self.assertEqual((changed.master_key, changed.entries), (rotated.master_key, self.items[:1]))
 
     def test_a_retired_key_cannot_pass_for_the_current_one(self):
         retired = self.opened.master_key
@@ -610,6 +630,33 @@ class Codec(unittest.TestCase):
                        new_header):
             with self.assertRaisesRegex(VaultError, "Cannot authenticate"):
                 codec.open_with_passphrase(self.sealed(payload, retired, **claims), PHRASE)
+
+    def test_a_file_opened_with_a_held_key_proves_less(self):
+        trusted, key, payload = self.opened.header, self.opened.master_key, payload_of(self.items)
+        self.assertTrue(self.opened.by_passphrase)
+        self.assertFalse(codec.open_with_key(self.data, key).by_passphrase)
+        # The same keys and slot with a later revision are fine either way; an earlier one never is.
+        later = codec.save(self.opened, self.items)
+        self.assertTrue(codec.may_replace(codec.open_with_key(later, key), trusted))
+        self.assertTrue(codec.may_replace(codec.open_with_passphrase(later, PHRASE), trusted))
+        self.assertTrue(codec.may_replace(codec.open_with_key(self.data, key), trusted))
+        for earlier in (codec.open_with_key(self.data, key), self.opened):
+            self.assertFalse(codec.may_replace(earlier, codec.peek(later)))
+        # Whoever holds the key can claim another key id and a far epoch around content sealed with it.
+        forged = codec.open_with_key(self.sealed(payload, key_id="ef" * 16, epoch=99), key)
+        self.assertTrue(layout.not_older(forged.header, trusted))  # the header rule alone would accept it
+        self.assertFalse(codec.may_replace(forged, trusted))
+        # A slot changed elsewhere (a passphrase change) has to be opened with the passphrase.
+        changed = codec.change_passphrase(self.opened, NEXT, params=FAST)
+        self.assertFalse(codec.may_replace(codec.open_with_key(changed, key), trusted))
+        self.assertTrue(codec.may_replace(codec.open_with_passphrase(changed, NEXT), trusted))
+        # A rotation is accepted only through the passphrase, and nothing built by hand counts as that.
+        rotated = codec.open_with_passphrase(codec.rotate(self.opened, PHRASE, params=FAST), PHRASE)
+        self.assertTrue(codec.may_replace(rotated, trusted))
+        by_hand = codec.Opened(rotated.master_key, rotated.header, rotated.entries)
+        self.assertFalse(by_hand.by_passphrase)
+        self.assertFalse(codec.may_replace(by_hand, trusted))
+        self.assertFalse(codec.may_replace(self.opened, rotated.header))
 
     def test_key_settings_survive_a_passphrase_change_and_a_rotation(self):
         mixed = codec.open_with_passphrase(codec.create(self.items, PHRASE, params=keys.KdfParams(19_456, 5)),
@@ -651,10 +698,12 @@ class Codec(unittest.TestCase):
 
         top = at(revision=entries.MAX_INT)
         for write in (lambda: codec.save(top, self.items), lambda: codec.change_passphrase(top, NEXT, params=FAST),
-                      lambda: codec.rotate(top, PHRASE, params=FAST),
                       lambda: codec.rotate(at(epoch=entries.MAX_INT), PHRASE, params=FAST)):
             with self.assertRaisesRegex(VaultError, "Invalid vault"):
                 write()
+        # A rotation is the way out of a spent revision count: it starts again at 1.
+        out = codec.open_with_passphrase(codec.rotate(top, PHRASE, params=FAST), PHRASE).header
+        self.assertEqual((out.epoch, out.revision), (2, 1))
 
     def test_size_limit(self):
         huge = [entries.new_entry("s.example.invalid", "u", "x" * layout.MAX_BYTES, now=1)]
