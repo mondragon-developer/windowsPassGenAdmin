@@ -45,7 +45,7 @@
 
 ## Review Focus
 
-1. **A pull request from a fork.** It must run the checks with a read-only token and reach no secret. `Checks` uses `pull_request`, references no secret, and the guard test of Task 2 pins both.
+1. **A pull request from a fork.** It must run the checks with a read-only token and reach no secret. `Checks` uses `pull_request` and references no secret; the guard tests refuse a secret in any workflow that runs on pull requests (Task 1) and notice if `Checks` stops running on them (Task 2).
 2. **An action or a tool that changes upstream under the same tag.** A moving tag would run new code with this repository's token. Every action is pinned to a commit (guard test, Task 1) and the scanner's archive is checked against a SHA-256 before it runs (Task 3).
 3. **A scanner that reports nothing because of its own configuration.** An allowlist that is too wide turns the scan into a formality. The `secrets` job first makes a throwaway key inside the runner and fails unless the scanner, with this repository's configuration, reports it (Task 3).
 4. **A dependency that becomes vulnerable while nothing here changes.** No pull request would trigger the audit. The audit also runs weekly (Tasks 2 and 4), and it covers every pinned requirements file, its own included.
@@ -118,57 +118,160 @@ The commit is the line that ends in `^{}` when there is one, else the only line.
 - Read only: `.github/workflows/test-installers.yml` (it already conforms)
 
 **Interfaces:**
-- Produces: the class `Workflows` in `tests/test_workflows.py`, to which Task 2 adds one test. The file is not added to `INPUTS` of `tests/run_native.py`: the copy that script makes holds no workflows.
+- Produces: in `tests/test_workflows.py`, the function `problems(text) -> list[str]` (what one workflow does against the rules), the class `Workflows`, to which Task 2 adds one test, and the class `Guard`, which holds `problems` itself to account with a table of broken workflows. The file is not added to `INPUTS` of `tests/run_native.py`: the copy that script makes holds no workflows.
 
 - [ ] **Step 1: Write the failing tests**
 
 `tests/test_workflows.py`:
 
 ```python
-"""The workflows of this repository keep to its publication rules."""
+"""The workflows of this repository keep to its publication rules.
+
+The checks read the files as text. They accept the block layout the workflows here are written in
+and refuse what they cannot read: a workflow that says the same in another layout fails and has to
+be rewritten, which is the safe direction. `Guard` holds the checks themselves to account.
+"""
 from pathlib import Path
 import re
 import unittest
 
-WORKFLOWS = sorted((Path(__file__).resolve().parents[1] / ".github" / "workflows").glob("*.yml"))
-USES = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)(.*)$")
+FOLDER = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+WORKFLOWS = sorted(path for path in FOLDER.glob("*") if path.suffix in (".yml", ".yaml"))
+USES = re.compile(r"""\buses:\s*["']?([^\s"'}]+)""")
+PINNED = re.compile(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}")
+VERSION = re.compile(r"\s# v\d+(\.\d+)*\s*$")
+
+
+def bare(line):
+    """A line without its comment. No workflow here quotes a `#`, so one after a space starts a comment."""
+    return re.sub(r"(^|\s)#.*$", "", line).rstrip()
+
+
+def indent(line):
+    return len(line) - len(line.lstrip())
+
+
+def problems(text):
+    """What a workflow does against the rules, one sentence each. Empty when it keeps them all."""
+    lines = text.splitlines()
+    code = [bare(line) for line in lines]
+    found = []
+
+    # Every action is pinned to a commit, and the same line names the version in a comment.
+    for number, line in enumerate(lines, 1):
+        for action in USES.findall(code[number - 1]):
+            if action.startswith("./"):
+                continue
+            if not PINNED.fullmatch(action):
+                found.append(f"line {number}: {action} is not pinned to a commit")
+            elif not VERSION.search(line):
+                found.append(f"line {number}: the pin of {action.split('@')[0]} does not name its version")
+
+    # The token is read-only unless a job says otherwise: one top-level block, holding contents: read alone.
+    blocks = [number for number, line in enumerate(code) if re.match(r"permissions\s*:", line)]
+    if len(blocks) != 1 or code[blocks[0]] != "permissions:":
+        found.append("there is not exactly one top-level permissions block")
+    else:
+        granted = []
+        for line in code[blocks[0] + 1:]:
+            if line and not line[0].isspace():
+                break
+            if line.strip():
+                granted.append(" ".join(line.split()))
+        if granted != ["contents: read"]:
+            found.append(f"the top-level permissions are {granted}, not contents: read alone")
+
+    # Code from a fork never runs with secrets within reach.
+    if any("pull_request_target" in line for line in code):
+        found.append("pull_request_target runs the code of a fork with the repository's secrets")
+    if any(re.search(r"\bpull_request\b", line) for line in code) and any("secrets." in line for line in code):
+        found.append("a workflow that runs on pull requests refers to a secret")
+
+    # No checkout leaves its token in the working copy: the step that checks out says so itself.
+    for number, line in enumerate(code):
+        if not re.search(r"""\buses:\s*["']?actions/checkout@""", line):
+            continue
+        step = indent(line) if line.lstrip().startswith("- ") else indent(line) - 2
+        end = number + 1
+        while end < len(code) and (not code[end].strip() or indent(code[end]) > step):
+            end += 1
+        if not any(re.fullmatch(r"\s+persist-credentials:\s*false", kept) for kept in code[number + 1:end]):
+            found.append(f"line {number + 1}: this checkout keeps its credentials")
+    return found
 
 
 class Workflows(unittest.TestCase):
-    def lines(self):
-        for path in WORKFLOWS:
-            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-                yield path.name, number, line
-
-    def test_every_action_is_pinned_to_a_commit_and_names_its_version(self):
-        found = 0
-        for name, number, line in self.lines():
-            match = USES.match(line)
-            if not match or match.group(1).startswith("./"):
-                continue
-            found += 1
-            with self.subTest(workflow=name, line=number):
-                self.assertRegex(match.group(1), r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
-                self.assertRegex(match.group(2), r"^\s+# v\d+(\.\d+)*$")
-        self.assertGreater(found, 0)
-
-    def test_every_workflow_starts_from_a_read_only_token(self):
+    def test_every_workflow_keeps_the_rules(self):
         self.assertTrue(WORKFLOWS)
         for path in WORKFLOWS:
             with self.subTest(workflow=path.name):
-                self.assertRegex(path.read_text(encoding="utf-8"), r"(?m)^permissions:\n  contents: read\n(?! )")
+                self.assertEqual(problems(path.read_text(encoding="utf-8")), [])
 
-    def test_no_workflow_runs_code_from_a_fork_with_secrets(self):
-        for name, number, line in self.lines():
-            with self.subTest(workflow=name, line=number):
-                self.assertNotIn("pull_request_target", line)
 
-    def test_no_checkout_leaves_its_token_in_the_working_copy(self):
-        for path in WORKFLOWS:
-            text = path.read_text(encoding="utf-8")
-            with self.subTest(workflow=path.name):
-                self.assertEqual(len(re.findall(r"persist-credentials:\s*false", text)),
-                                 len(re.findall(r"uses:\s*actions/checkout@", text)))
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+SOUND = f"""\
+name: Example
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read  # nothing is written
+
+jobs:
+  example:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@{COMMIT} # v4.4.0
+        with:
+          fetch-depth: 0
+          # The token is not needed after the checkout.
+          persist-credentials: false
+      - uses: actions/setup-python@{COMMIT} # v5
+        with:
+          python-version: '3.11'
+      - uses: ./.github/actions/local
+      - run: python -m unittest
+"""
+# Each entry breaks one rule of SOUND by replacing one fragment of it.
+BROKEN = {
+    "a moving tag": (f"actions/setup-python@{COMMIT} # v5", "actions/setup-python@v5"),
+    "a pin that does not name its version": (f"actions/setup-python@{COMMIT} # v5", f"actions/setup-python@{COMMIT}"),
+    "a shortened commit": (f"actions/setup-python@{COMMIT} # v5", f"actions/setup-python@{COMMIT[:12]} # v5"),
+    "a moving tag in quotes": (f"uses: actions/setup-python@{COMMIT} # v5", 'uses: "actions/setup-python@v5"'),
+    "a moving tag in a step written on one line": ("- run: python -m unittest", "- { uses: actions/cache@v4 }"),
+    "no permissions block": ("permissions:\n  contents: read  # nothing is written\n\n", ""),
+    "a token that writes": ("contents: read  # nothing is written", "contents: write"),
+    "a second permission after a blank line": ("# nothing is written\n", "# nothing is written\n\n  packages: write\n"),
+    "a second permission after a comment": ("# nothing is written\n", "# nothing is written\n  # for the upload\n  id-token: write\n"),
+    "permissions on one line": ("permissions:\n  contents: read  # nothing is written", "permissions: write-all"),
+    "two permissions blocks": ("\njobs:", "\npermissions:\n  contents: write\n\njobs:"),
+    "pull_request_target": ("  pull_request:\n", "  pull_request_target:\n"),
+    "a secret within reach of a pull request": ("- run: python -m unittest", "- run: deploy --token ${{ secrets.TOKEN }}"),
+    "a checkout that keeps its credentials": ("          persist-credentials: false\n", ""),
+    "the setting commented out": ("          persist-credentials: false", "          # persist-credentials: false"),
+    "the setting on another step": ("          persist-credentials: false\n      - uses: actions/setup-python@" + COMMIT + " # v5\n        with:\n",
+                                    "      - uses: actions/setup-python@" + COMMIT + " # v5\n        with:\n          persist-credentials: false\n"),
+    "credentials kept on purpose": ("persist-credentials: false", "persist-credentials: true"),
+}
+
+
+class Guard(unittest.TestCase):
+    """The checks themselves: a sound workflow passes them, and every way of breaking a rule is reported."""
+
+    def test_a_sound_workflow_is_accepted(self):
+        self.assertEqual(problems(SOUND), [])
+
+    def test_every_way_of_breaking_a_rule_is_reported(self):
+        for name, (sound, broken) in BROKEN.items():
+            with self.subTest(name):
+                self.assertEqual(SOUND.count(sound), 1)
+                self.assertNotEqual(problems(SOUND.replace(sound, broken)), [])
 
 
 if __name__ == "__main__":
@@ -178,7 +281,7 @@ if __name__ == "__main__":
 - [ ] **Step 2: Run them to see them fail**
 
 Run: `python -m unittest tests.test_workflows -v`
-Expected: three of the four fail. The pin test fails for every `uses:` of `build-windows-exe.yml`, `migration.yml` and `release-windows-exe.yml`; the token test for `build-windows-exe.yml` and `release-windows-exe.yml`; the checkout test for `build-windows-exe.yml` and `release-windows-exe.yml`. Nothing fails for `test-installers.yml`. If something does, stop and report it.
+Expected: the two tests of `Guard` pass, and `test_every_workflow_keeps_the_rules` fails for three workflows: `build-windows-exe.yml` (5 problems: three actions not pinned, no top-level permissions block, one checkout that keeps its credentials), `migration.yml` (2: two actions not pinned) and `release-windows-exe.yml` (18: fourteen actions not pinned, no top-level permissions block, three checkouts). Nothing is reported for `test-installers.yml`. If something is, stop and report it.
 
 - [ ] **Step 3: Make the three workflows conform**
 
@@ -200,10 +303,10 @@ Change nothing else in these files: no step is added, removed or reordered.
 - [ ] **Step 4: Run the tests and the suite**
 
 Run: `python -m unittest tests.test_workflows -v`
-Expected: 4 tests, OK.
+Expected: 3 tests, OK.
 
 Run: `python -W error -m unittest discover -s tests -v`
-Expected: 141 tests, OK.
+Expected: 140 tests, OK.
 
 - [ ] **Step 5: Commit**
 
@@ -211,6 +314,8 @@ Expected: 141 tests, OK.
 git add tests/test_workflows.py .github/workflows/build-windows-exe.yml .github/workflows/migration.yml .github/workflows/release-windows-exe.yml
 git commit -m "Pin every action to a commit and start every workflow from a read-only token"
 ```
+
+**Amended after the task review.** The test file first given here had four tests that searched the files line by line. The review got past them with a workflow named `.yaml`, with a second permission after a blank line or a comment, with the setting of a checkout commented out, and with a step written on one line. The file above replaces it: one function, `problems`, says what a workflow does against the rules, and `Guard` feeds it a sound workflow and every way of breaking a rule that the review found or the plan's author could think of. Whatever `problems` cannot read, it refuses.
 
 ---
 
@@ -228,21 +333,18 @@ git commit -m "Pin every action to a commit and start every workflow from a read
 In `tests/test_workflows.py`, in `Workflows`:
 
 ```python
-    def test_what_runs_on_a_pull_request_reaches_no_secret(self):
-        checked = 0
-        for path in WORKFLOWS:
-            text = path.read_text(encoding="utf-8")
-            if re.search(r"(?m)^  pull_request:", text):
-                checked += 1
-                with self.subTest(workflow=path.name):
-                    self.assertNotIn("secrets.", text)
-        self.assertGreater(checked, 0)
+    def test_a_workflow_checks_every_pull_request(self):
+        on_pull_requests = [path.name for path in WORKFLOWS
+                            if re.search(r"(?m)^  pull_request:", path.read_text(encoding="utf-8"))]
+        self.assertIn("ci.yml", on_pull_requests)
 ```
+
+`problems` already refuses a secret in any workflow that runs on pull requests. This test is what keeps the checks themselves from disappearing unnoticed.
 
 - [ ] **Step 2: Run it to see it fail**
 
 Run: `python -m unittest tests.test_workflows -v`
-Expected: the new test fails with `0 not greater than 0` (no workflow runs on a pull request yet).
+Expected: the new test fails with `'ci.yml' not found in []` (no workflow runs on a pull request yet).
 
 - [ ] **Step 3: Replace `migration.yml` with `ci.yml`**
 
@@ -314,10 +416,10 @@ jobs:
 - [ ] **Step 4: Run the tests and the suite**
 
 Run: `python -m unittest tests.test_workflows -v`
-Expected: 5 tests, OK.
+Expected: 4 tests, OK.
 
 Run: `python -W error -m unittest discover -s tests -v`
-Expected: 142 tests, OK.
+Expected: 141 tests, OK.
 
 - [ ] **Step 5: Commit**
 
@@ -329,7 +431,7 @@ git commit -m "Run the suite and the packaged check on every pull request"
 - [ ] **Step 6: See it run (the controller does this)**
 
 Push the working branch. Pull request 1 starts `Checks` on the new commit; read the run.
-Expected: `Suite on Linux` succeeds with 142 tests; `Packaged app on windows-latest` and `Packaged app on macos-latest` succeed, each with 137 tests and both PASS lines.
+Expected: `Suite on Linux` succeeds with 141 tests; `Packaged app on windows-latest` and `Packaged app on macos-latest` succeed, each with 137 tests and both PASS lines.
 
 If `Suite on Linux` fails for a reason that is about the runner and not about the code (a missing system library, for instance), stop and report it with the log lines: the fix is a decision, not a guess.
 
@@ -408,7 +510,7 @@ In `.github/workflows/ci.yml`, after the `packaged` job:
 - [ ] **Step 3: Run the guard tests and the suite**
 
 Run: `python -W error -m unittest discover -s tests -v`
-Expected: 142 tests, OK.
+Expected: 141 tests, OK.
 
 - [ ] **Step 4: Commit**
 
@@ -516,7 +618,7 @@ In "Browser and build checks", the last paragraph ends with "Review dependency c
 - [ ] **Step 6: Run the suite**
 
 Run: `python -W error -m unittest discover -s tests -v`
-Expected: 142 tests, OK.
+Expected: 141 tests, OK.
 
 - [ ] **Step 7: Commit**
 
@@ -597,7 +699,7 @@ At the end of "Security boundaries", add a line of its own: "How to report a vul
 - [ ] **Step 3: Run the suite**
 
 Run: `python -W error -m unittest discover -s tests -v`
-Expected: 142 tests, OK.
+Expected: 141 tests, OK.
 
 - [ ] **Step 4: Commit**
 
