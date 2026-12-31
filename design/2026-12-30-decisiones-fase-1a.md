@@ -19,18 +19,18 @@ La aplicación todavía no lo usa: conectarlo es la fase 1B.
 | `src/vault4/entries.py` | La forma de una entrada y de la lista de entradas |
 | `src/vault4/layout.py` | Los bytes del archivo y el encabezado en su única forma válida |
 | `src/vault4/codec.py` | Crear, abrir, guardar, cambiar la frase y rotar la llave |
-| `tests/test_vault4.py`, `tests/test_vault4_vectors.py` | 45 pruebas del paquete |
-| `tests/vault4_vectors.py`, `tests/vectors/vault4.json` | 7 archivos de ejemplo que deben abrir y 36 que deben rechazarse |
+| `tests/test_vault4.py`, `tests/test_vault4_vectors.py` | 47 pruebas del paquete |
+| `tests/vault4_vectors.py`, `tests/vectors/vault4.json` | 9 archivos de ejemplo que deben abrir y 47 que deben rechazarse |
 | `design/vault4-format.md` | La descripción exacta del formato para cualquier implementación |
 
 ## 2. Cómo se comprobó
 
-- Las 81 pruebas del repositorio pasan (las 36 que ya existían y las 45 nuevas).
+- Las 83 pruebas del repositorio pasan (las 36 que ya existían y las 47 nuevas).
 - Las constantes de las pruebas se calcularon con bibliotecas independientes de la
   que usa el proyecto.
 - Un decodificador escrito solo a partir del documento del formato, sin código del
-  proyecto, abre los 7 archivos válidos, los reconstruye byte por byte y rechaza los
-  36 inválidos por la razón indicada.
+  proyecto, abre los 9 archivos válidos, los reconstruye byte por byte y rechaza los
+  47 inválidos por la razón indicada.
 - Dos implementaciones escritas por separado producen exactamente los mismos
   archivos.
 - La revisión final abrió y reconstruyó los archivos también con JavaScript, y no
@@ -90,17 +90,26 @@ La aplicación todavía no lo usa: conectarlo es la fase 1B.
 | — | Lo que la revisión dejó fuera de su alcance se asigna a las fases siguientes | No pertenece a la fase 1A | Ver la sección 6 |
 | R30 | Un archivo abierto con una llave que el dispositivo ya tenía solo se acepta si su encabezado es idéntico al de confianza; si no, hay que abrirlo con la frase | Abrir con la llave no comprueba la ranura, así que no prueba nada sobre una llave o una época nuevas | Un dispositivo podría rechazar una rotación verdadera |
 
-## 4. Decisiones que son del dueño
+### Retoques del formato (2026-12-31, tarea 7 del plan)
+
+| N.º | Decisión | Por qué | Qué cuesta si está mal |
+|---|---|---|---|
+| R31 | Una bóveda abierta recuerda si la abrió la frase, y `may_replace` aplica la regla de R30 | Así la fase 1B no puede olvidarse de la regla | Cambiar una función |
+| R32 | Una rotación reinicia el número de revisión en 1 | Es la salida si alguien publica un archivo con la revisión máxima | Cambian los archivos de ejemplo |
+| R33 | La escritura del encabezado se compara antes de mirar los rangos, y los ajustes deben caber en un entero exacto | Dos lectores dan siempre la misma clase de error | Cambiar el orden de dos comprobaciones |
+| R34 | 11 ejemplos de rechazo más, y un guardado y un cambio de frase después de la rotación | Fijan lo que los ejemplos todavía no cubrían | Más ejemplos que mantener |
+| R35 | Los retoques se hicieron como una sola tarea con una revisión, sin otra revisión de toda la rama | El cambio es pequeño y la revisión cubre todo su alcance | Una revisión menos de lo habitual |
+
+## 4. Decisiones del dueño (2026-12-31)
 
 1. **Cambiar la frase no deja fuera a quien conocía la anterior.** Quien supiera la
    frase vieja y guardara una copia vieja del archivo puede seguir leyendo lo que
    se escriba después. Solo la rotación completa lo impide, y la rotación exige un
-   código de emergencia nuevo. Hay que decidir si la app, al cambiar la frase,
-   pregunta «¿sospechas que alguien la conoce?» y en ese caso rota, o si rota
-   siempre.
-2. **Los commits llevan un enlace a la sesión y el nombre del modelo.** Es lo que
-   escribe la herramienta. En un repositorio público el enlace solo le abre al
-   dueño, pero queda a la vista. Se puede quitar antes de publicar.
+   código de emergencia nuevo. **Decidido:** al cambiar la frase, la app pregunta
+   «¿sospechas que alguien conoce tu frase?» y rota solo si la respuesta es sí. Se
+   construye en la fase 1B.
+2. **Los commits no llevan enlace a la sesión ni nombre de modelo.** **Decidido:**
+   se quitaron de los commits de esta rama y no se añaden a los nuevos.
 
 ## 5. Límites conocidos
 
@@ -111,22 +120,20 @@ La aplicación todavía no lo usa: conectarlo es la fase 1B.
   derivación de llave, de hasta 256 MiB y 8 pasadas.
 - El tamaño del archivo revela el tamaño total de las entradas.
 - Quien tenga la llave maestra actual puede escribir cualquier cosa, incluido un
-  archivo con el número de revisión más alto posible, tras el cual nadie puede
-  guardar. Los contadores protegen de una llave retirada, no de la actual.
+  archivo con el número de revisión más alto posible. Una rotación reinicia la
+  cuenta, así que se puede seguir escribiendo; con la época más alta posible, no.
+  Los contadores protegen de una llave retirada, no de la actual.
 
 ## 6. Pendiente
 
-### Retoques del formato, antes de la fase 1B
+### Retoques del formato: hechos el 2026-12-31
 
-1. Decir en `layout.not_older` y en `codec.open_with_key` lo mismo que dice la
-   sección 7 del documento del formato, y fijarlo con una prueba (R30).
-2. Seis ejemplos de rechazo que faltan: contador en 0 o en 2^53, fecha negativa o
+1. La regla de R30 está en el código (`codec.may_replace`) y fijada con una prueba.
+2. Los ejemplos de rechazo que faltaban: contador en 0 o en 2^53, fecha negativa o
    de 2^53, identificador de entrada en mayúsculas o de otra longitud.
 3. Un guardado y un cambio de frase después de una rotación, en pruebas y ejemplos.
-4. Comparar la escritura del encabezado antes de comprobar los rangos, para que
-   dos lectores den siempre la misma clase de error.
-5. Decidir si una rotación reinicia el número de revisión, para poder salir de un
-   archivo publicado con la revisión máxima.
+4. La escritura del encabezado se compara antes de comprobar los rangos.
+5. Una rotación reinicia el número de revisión.
 
 ### Hallazgos menores que se dejaron como están
 

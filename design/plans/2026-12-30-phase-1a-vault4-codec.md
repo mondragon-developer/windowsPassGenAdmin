@@ -1104,3 +1104,64 @@ Expected: 81 tests, OK.
 git add src/vault4 tests/test_vault4.py tests/test_vault4_vectors.py tests/vault4_vectors.py tests/vectors/vault4.json
 git commit -m "Bind the slot to a rotation epoch, accept one spelling of the payload, read back every write"
 ```
+
+---
+
+### Task 7: Format touch-ups before phase 1B
+
+The review of Task 6 found every finding addressed and left five small points, which the owner asked to have done now. `design/vault4-format.md` already describes the result; read it first.
+
+**Files:**
+- Modify: `src/vault4/layout.py`, `src/vault4/codec.py`, `src/vault4/__init__.py`
+- Replace: `tests/test_vault4.py`, `tests/test_vault4_vectors.py` (the amended tests are handed over as files)
+- Modify: `tests/vault4_vectors.py`; regenerate `tests/vectors/vault4.json`
+
+**Interfaces (only what changes):**
+
+- `codec.Opened(master_key, header, entries, by_passphrase: bool = False)`: `open_with_passphrase` sets it to `True`; `open_with_key`, and anything built by hand, leave it `False`.
+- `codec.may_replace(opened: Opened, trusted: layout.Header) -> bool`: section 7 of the format document. Opened with the passphrase: `layout.not_older(opened.header, trusted)`. Otherwise: vault id, key id, epoch and slot identical to `trusted` and a revision that is not lower. Re-exported from `src.vault4`.
+- Docstrings: `layout.not_older` says it is the rule for a file opened with the passphrase and points to `codec.may_replace`; `codec.open_with_key` says the slot is not checked, so the key id, epoch and slot of the file it returns are whatever the holder of that key wrote.
+- `codec.rotate` writes `revision` 1 (and `epoch + 1`, as before). A rotation is therefore possible when the revision is at its limit.
+- `layout.decode_header`: `m`, `t` and `p` must be plain integers from 0 to `MAX_INT`, otherwise `"Invalid vault."`; the one-spelling comparison runs before the range check (`KdfParams.check()`), so a misspelled header is `"Invalid vault."` whatever its settings are.
+
+**Vectors:** `default-params` gains two steps after `rotate`: a `save` with the entries in reverse order, then a `change_passphrase` back to `"pelican lantern canyon frost"`. Eleven invalid vectors are added, at the places the amended test's `INVALID` mapping gives:
+
+| Name | Error | Stage | Built as |
+|---|---|---|---|
+| `header-epoch-zero` | invalid | header | `epoch` 0, canonical |
+| `header-epoch-not-safe` | invalid | header | `epoch` 2**53 |
+| `header-revision-zero` | invalid | header | `revision` 0 |
+| `header-revision-not-safe` | invalid | header | `revision` 2**53 |
+| `header-memory-as-float` | invalid | header | `.0` after the value of `m` |
+| `header-memory-not-safe` | invalid | header | `m` 2**53 |
+| `header-misspelled-and-out-of-range` | invalid | header | `m` 1024 and the header written by `json.dumps` with default separators |
+| `payload-updated-negative` | invalid | payload | `updated` −1 |
+| `payload-updated-not-safe` | invalid | payload | `updated` 2**53 |
+| `payload-id-uppercase` | invalid | payload | the entry id in upper case |
+| `payload-id-wrong-length` | invalid | payload | the entry id without its last two characters |
+
+- [ ] **Step 1: Put the amended tests in place and see them fail**
+
+Run: `python -m unittest discover -s tests -p "test_vault4*.py" -v`
+Expected: failures and errors (for example `AttributeError` for `codec.may_replace`).
+
+- [ ] **Step 2: Change the modules**
+
+- [ ] **Step 3: Update the generator and regenerate the vectors**
+
+Run: `python tests/vault4_vectors.py`
+
+- [ ] **Step 4: Run the tests**
+
+Run: `python -m unittest discover -s tests -p "test_vault4*.py" -v`
+Expected: 47 tests, OK (41 in `test_vault4.py`, 6 in `test_vault4_vectors.py`).
+
+Run: `python -m unittest discover -s tests -v`
+Expected: 83 tests, OK.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/vault4 tests/test_vault4.py tests/test_vault4_vectors.py tests/vault4_vectors.py tests/vectors/vault4.json
+git commit -m "Let a rotation restart the revision, pin what a held key proves, compare spelling before ranges"
+```

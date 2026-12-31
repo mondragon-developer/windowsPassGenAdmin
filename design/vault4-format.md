@@ -29,15 +29,15 @@ A JSON object with exactly these members:
 | `vault_id` | 32 lowercase hexadecimal characters; fixed for the life of the vault |
 | `key_id` | 32 lowercase hexadecimal characters; new on every rotation |
 | `epoch` | integer from 1 to 2^53 − 1; starts at 1 and grows by one on every rotation |
-| `revision` | integer from 1 to 2^53 − 1; starts at 1 and grows by one on every write |
+| `revision` | integer from 1 to 2^53 − 1; counts the writes of an epoch: 1 after a creation or a rotation, one more on every later write |
 | `slot` | an object with exactly the members below |
 
 | `slot` member | Value |
 |---|---|
 | `kdf` | the string `argon2id` |
-| `m` | Argon2id memory in KiB, integer |
-| `t` | Argon2id passes, integer |
-| `p` | Argon2id lanes, integer |
+| `m` | Argon2id memory in KiB, integer from 0 to 2^53 − 1 |
+| `t` | Argon2id passes, integer from 0 to 2^53 − 1 |
+| `p` | Argon2id lanes, integer from 0 to 2^53 − 1 |
 | `salt` | base64 of 16 bytes |
 | `nonce` | base64 of 12 bytes |
 | `wrapped` | base64 of 48 bytes |
@@ -64,15 +64,17 @@ A reader goes through these stages in order and stops at the first refusal.
 | Stage | Check | Refusal |
 |---|---|---|
 | framing | prefix, lengths, total size | invalid |
-| header | members and their types as in section 2 | invalid |
-| header | `m` from 19 456 to 262 144, `t` from 2 to 8, `p` equal to 1 | unsupported settings |
+| header | members, their types and the limits of section 2 | invalid |
 | header | one spelling (section 2) | invalid |
+| header | `m` from 19 456 to 262 144, `t` from 2 to 8, `p` equal to 1 | unsupported settings |
 | slot | the wrapped key opens (section 4) | cannot authenticate |
 | content | the ciphertext opens (section 4) | cannot authenticate |
 | payload | section 5 | invalid |
 
 A value of the wrong type is a malformed header (invalid), not an unsupported
-setting: `"p":true` is invalid, `"p":2` is unsupported. No key is derived before the
+setting: `"p":true` is invalid, `"p":2` is unsupported. The spelling is compared
+before the settings are judged, so a misspelled header is invalid whatever its
+settings are, in every implementation. No key is derived before the
 slot stage, so a hostile header cannot make a reader spend memory or time. A wrong
 passphrase and a tampered file give the same refusal.
 
@@ -137,7 +139,7 @@ there the well-formed-Unicode check must refuse it.
 | create | new `vault_id`, `key_id` and master key; `epoch` 1; `revision` 1 |
 | save | `revision` + 1; new content salt and nonce; the slot is kept as it is |
 | change passphrase | `revision` + 1; a new slot (new salt and nonce) for the same master key |
-| rotate | `revision` + 1; `epoch` + 1; new `key_id` and master key; a new slot |
+| rotate | `epoch` + 1; `revision` 1; new `key_id` and master key; a new slot |
 
 - A writer reads back what it wrote, slot and content, before returning the file. A
   file that its own reader would refuse is never handed out.
@@ -188,6 +190,9 @@ successor: two devices that saved from the same file produce two files with the
 same revision, and each passes against the other. Merging them is the job of the
 layer that synchronizes.
 
+In the Python implementation an opened file records whether the passphrase opened
+it, and `codec.may_replace(opened, trusted)` applies these rules.
+
 ## 8. Test vectors
 
 `tests/vectors/vault4.json` is built by `tests/vault4_vectors.py` and is the
@@ -198,7 +203,8 @@ data.
   that must open the same file, the Argon2id settings, the entries, and the vault
   id, key id, epoch, revision, slot key, master key, content key and open-vault
   proof it must yield, followed by `steps`: later files of the same vault after a
-  save, a passphrase change and a rotation, with the same values for each.
+  save, a passphrase change, a rotation, and a save and a passphrase change made
+  after the rotation, with the same values for each.
 - `invalid`: files that must be refused, each with the `error` (`authenticate`,
   `invalid` or `settings`) and the `stage` (`framing`, `header`, `slot`, `content`
   or `payload`) of section 3. The `slot-…` and `payload-…` files are sealed with the
@@ -225,12 +231,7 @@ data.
 - **A hostile file can still cost one derivation.** A header inside the accepted
   range makes a reader run Argon2id once, with up to 262 144 KiB and 8 passes, before
   the slot refuses it.
-- **Two defects at once.** A header that is out of range and also not in its one
-  spelling (for example `"m":1.0`) is refused by every reader, but one may call it
-  invalid and another unsupported. No vector has two defects.
 - **Whoever holds the current master key can write anything,** including a file at
-  the highest revision, after which no writer can add one. The counters protect
-  against a retired key, not against the current one.
-- **Not yet in the vectors:** a counter of 0 or of 2^53, a negative `updated`, an
-  entry id in upper case or of another length, and a save or a passphrase change
-  made after a rotation. The unit tests of the Python implementation cover them.
+  the highest revision. A rotation starts the count again, so writing can go on;
+  at the highest epoch nothing can. The counters protect against a retired key,
+  not against the current one.
