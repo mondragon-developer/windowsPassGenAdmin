@@ -50,7 +50,7 @@
 1. **A pull request from a fork.** It must run the checks with a read-only token and reach no secret. `Checks` uses `pull_request` and references no secret; the guard tests refuse a secret in any workflow that runs on pull requests (Task 1) and notice if `Checks` stops running on them (Task 2).
 2. **An action or a tool that changes upstream under the same tag.** A moving tag would run new code with this repository's token. Every action is pinned to a commit (guard test, Task 1) and the scanner's archive is checked against a SHA-256 before it runs (Task 3).
 3. **A scanner that reports nothing because of its own configuration.** An allowlist that is too wide turns the scan into a formality. Before it reads the history, the `leaks` job gives the scanner a throwaway repository with a block shaped like a key in every directory, and fails unless every one is reported with this repository's configuration; the configuration and the script that runs the scanner are under the tripwire of Task 2 (Task 3).
-4. **A dependency that becomes vulnerable while nothing here changes.** No pull request would trigger the audit. The audit also runs weekly (Tasks 2 and 4), and it covers every pinned requirements file, its own included.
+4. **A dependency that becomes vulnerable while nothing here changes.** No pull request would trigger the audit. The audit also runs weekly (Tasks 2 and 4), and it covers every pinned requirements file, its own included. It runs strictly, and only after the auditor has reported a pin with a known advisory, so that a feed that answers with nothing does not pass for a clean bill.
 5. **A workflow added later.** Someone adds a workflow with a moving tag or wide permissions. The guard test reads every file in `.github/workflows/`, so the new file fails the suite until it conforms (Task 1).
 
 ## What this plan leaves out
@@ -954,6 +954,8 @@ What stays, and is not the scan's to solve: a git process that is killed without
 - Consumes: the workflow of Task 2.
 - Produces: the job `audit` ("Dependencies without known vulnerabilities").
 
+pip-audit has one way of ending in success without having audited, seen with the pinned version: a package it cannot look up is left out, with a note, and the run still ends in success. `--strict` turns that into a failure. And nothing in a clean result says that the advisory feed answered with advisories at all. So the job first asks the auditor about one pin with a known advisory, `requests==2.19.1` and `PYSEC-2018-28`, and goes on only when the auditor fails on it and names that advisory. That pin is written to the runner's temporary folder; it is not a dependency of anything here.
+
 - [ ] **Step 1: Pin the auditor**
 
 `requirements-audit.in`, whole file:
@@ -974,10 +976,12 @@ Expected: `requirements-audit.txt` begins with the two comment lines that name t
 
 ```bash
 python -m venv /tmp/audit && /tmp/audit/bin/python -m pip install --disable-pip-version-check --no-input --require-hashes -r requirements-audit.txt
-/tmp/audit/bin/python -m pip_audit --require-hashes --disable-pip -r requirements.txt -r requirements-build.txt -r tests/browser.txt -r requirements-audit.txt
+/tmp/audit/bin/python -m pip_audit --strict --require-hashes --disable-pip --progress-spinner off -r requirements.txt -r requirements-build.txt -r tests/browser.txt -r requirements-audit.txt
+printf 'requests==2.19.1\n' > /tmp/known.txt
+/tmp/audit/bin/python -m pip_audit --strict --no-deps --disable-pip --progress-spinner off -r /tmp/known.txt
 ```
 
-Expected: `No known vulnerabilities found`. If it names a vulnerability, stop and report the package, the installed version and the advisory: which version to move to is a decision.
+Expected: `No known vulnerabilities found` from the first, with status 0. From the second, a table that names `PYSEC-2018-28`, with status 1: the proof step of the job, by hand. If it names a vulnerability, stop and report the package, the installed version and the advisory: which version to move to is a decision.
 
 - [ ] **Step 3: Add the job**
 
@@ -997,13 +1001,21 @@ In `.github/workflows/ci.yml`, after the `leaks` job (at the end of the file, af
           python-version: '3.11'
       - name: Install the pinned auditor
         run: python -m pip install --disable-pip-version-check --no-input --require-hashes -r requirements-audit.txt
+      - name: Prove that the auditor reports a pin with a known advisory
+        run: |
+          printf 'requests==2.19.1\n' > "$RUNNER_TEMP/known.txt"
+          if python -m pip_audit --strict --no-deps --disable-pip --progress-spinner off -r "$RUNNER_TEMP/known.txt" > "$RUNNER_TEMP/known.out" 2>&1; then
+            echo "The auditor ended in success on a pin with known advisories."
+            exit 1
+          fi
+          grep "PYSEC-2018-28" "$RUNNER_TEMP/known.out"
       - name: Audit every pinned requirements file
         run: >-
-          python -m pip_audit --require-hashes --disable-pip
+          python -m pip_audit --strict --require-hashes --disable-pip --progress-spinner off
           -r requirements.txt -r requirements-build.txt -r tests/browser.txt -r requirements-audit.txt
 ```
 
-The workflow changed on purpose, so in `tests/test_workflows.py`, in `AGREED`, the digest of `.github/workflows/ci.yml` becomes `fa111f380c837c3eab8475e4e9057b4ae28241699020c21e325e2ce6b3f38181`.
+The workflow changed on purpose, so in `tests/test_workflows.py`, in `AGREED`, the digest of `.github/workflows/ci.yml` becomes `1c9cf20c1c6a4012cbfb7ecd5f9ea9f7749daf7826316486c5847e22be49e803`.
 
 - [ ] **Step 4: Let Dependabot propose updates of the pinned actions**
 
