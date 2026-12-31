@@ -381,11 +381,16 @@ git commit -m "Move the profile to VAULT4: unlock by the slot, upgrade older vau
 | `POST /api/pin/confirm` | `pin` | as today (`authenticate`) |
 | `POST /api/pin/plan`, `/api/pin/change` | `current`, `pin` | as today, and for a change that is not an upgrade the body must hold `suspected` as a JSON boolean, else 400 "Answer whether someone else may know your current passphrase."; the change runs with `rotate=suspected is True` |
 | `POST /api/save`, `GET /api/passwords`, `POST /api/passwords/update` | none | use `held(path)` |
-| `POST /api/path` | `current`, optional `previous` | always `authenticate(current)` first (403 and a counted attempt when wrong). After the switch the session holds exactly `{new active path: store.unlock(current)}` |
-| `POST /api/file/read` | `pin` | after `selected_file()`: 429 when throttled; `store.open_file(path, pin)`; `None` is 403 "Incorrect passphrase." and a counted attempt; a key is added to the session under that path, then the listing |
+| `POST /api/path` | `current`, optional `previous` | always `authenticate(current)` first (403 and a counted attempt when wrong). After the switch the session holds exactly `{new active path: store.unlock(current)}`, and its `selected_file` and `viewed` are cleared with the keys, as `pin/hide` does |
+| `POST /api/file/read` | `pin`, unless the session already holds that file's key | after `selected_file()`: when the body has no `pin` and the session holds a key for the path, the listing with that key and nothing else. Otherwise 429 when throttled; `store.open_file(path, pin)`; `None` is 403 "Incorrect passphrase." and a counted attempt; a key is added to the session under that path, then the listing |
 | `POST /api/pin/hide` | none | also drops every held key except the active vault's |
 
 `Locked` anywhere revokes the session and answers 401 "Session locked. Unlock again." (the handler of Task 3). The interim `held()` of Task 3 is replaced; nothing reads `g.session.secret` any more.
+
+**Amended after the task review.** Two rows of the table changed, and the handed-over tests pin both:
+
+- The page reads a viewed file again after an edit of one of its entries. With a passphrase required on every `file/read`, that refresh was refused and counted as a wrong attempt. A file this session has opened is read again with the key it holds; the passphrase is needed only where there is no key.
+- A path change dropped the key of a viewed file and left `selected_file` and `viewed` pointing at it, so an edit aimed at the old view cost the whole session. It now clears them, and that edit gets a plain 403.
 
 - [ ] **Step 1: Put the test file in place and see it fail**
 
@@ -400,10 +405,10 @@ Expected: failures (for example a session that still has `secret`, and `pin/chan
 - [ ] **Step 3: Run the tests**
 
 Run: `python -m unittest tests.test_security -v`
-Expected: 60 tests, OK (39 in `Storage`, 21 in `Web`).
+Expected: 61 tests, OK (39 in `Storage`, 22 in `Web`).
 
 Run: `python -m unittest discover -s tests -v`
-Expected: 132 tests, OK.
+Expected: 133 tests, OK.
 
 Run: `grep -n "secret" src/sessions.py src/web_app.py`
 Expected: only the two `import secrets` lines and their two uses (`secrets.token_urlsafe`).
@@ -435,7 +440,7 @@ git commit -m "Keep vault keys in a session instead of the passphrase"
 
 - `showChange(upgrade)` hides `#suspectedChoice` for an upgrade. `changePin()` stops with "Answer whether someone else could know your current passphrase." in `#changePinError` when the dialog is not an upgrade and neither radio is selected, before it asks for the plan. The commit request carries `suspected` (true when `#suspectedYes` is selected) only when it is not an upgrade. Closing the dialog clears both radios; they are disabled while a commit is in flight, like the text fields are read-only. The upgrade text reads "Upgrade required. Back up settings and every listed vault first. This converts older records, including any plaintext. ".
 - `changePath()` stops with "Enter your current passphrase" in `#changePathError` when `#pathCurrent` is empty, and otherwise always sends `current`; `previous` is sent only when `#adoptVault` is checked. `#pathCurrent` is cleared whenever the dialog closes.
-- Open File: after the native chooser returns a path, the confirm dialog asks "Enter the passphrase of the selected vault file." and `file/read` is sent with `{path, pin}`. For this the confirm dialog gets a second mode in which Confirm hands back what was typed instead of posting it to `pin/confirm`; an empty value shows "Enter the passphrase." and Cancel, or a lock, resolves to nothing and opens no file. The typed value is kept in no variable after the request is sent.
+- Open File: after the native chooser returns a path, the confirm dialog asks "Enter the passphrase of the selected vault file." and `file/read` is sent with `{path, pin}`. The list of a viewed file is read again after an edit of one of its entries: that request sends `{path}` alone and asks for nothing, because the session holds the file's key. For this the confirm dialog gets a second mode in which Confirm hands back what was typed instead of posting it to `pin/confirm`; an empty value shows "Enter the passphrase." and Cancel, or a lock, resolves to nothing and opens no file. The typed value is kept in no variable after the request is sent.
 - Guide text of the Save Location dialog gains: "Opening or creating a vault needs your passphrase."
 - When `pin/set` answers `upgrade` (an older vault was found without its settings), a profile exists from then on. The page leaves first-run mode before it shows the upgrade dialog: `firstRun` false, `#setupRepeat` hidden and emptied, the button reading "Unlock". Otherwise the unlock after the upgrade would be sent to `pin/set` and refused.
 
@@ -478,7 +483,7 @@ Run: `python tests/browser_smoke.py`
 Expected: `Browser smoke passed.`
 
 Run: `python -m unittest discover -s tests -v`
-Expected: 132 tests, OK.
+Expected: 133 tests, OK.
 
 - [ ] **Step 5: Run the packaged check where it can run**
 
