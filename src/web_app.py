@@ -189,7 +189,7 @@ def change():
         failure = authenticate(current)
         if failure:
             return failure
-        # Older short PINs may only be used to migrate the active vault.
+        # An older profile, or a passphrase below today's rule, can only be upgraded.
         upgrade = store.requires_upgrade(current)
         if upgrade:
             if g.body.get("upgrade") is not True:
@@ -203,6 +203,8 @@ def change():
         suspected = g.body.get("suspected")
         if not upgrade and not isinstance(suspected, bool):
             return error("Answer whether someone else may know your current passphrase.")
+        if suspected is True and store.same_passphrase(g.body.get("pin"), current):
+            return error("Choose a new passphrase. The current one may be known.")
         try:
             store.change_pin(current, g.body.get("pin"), expected=g.body["vaults"], rotate=suspected is True)
         except OSError:
