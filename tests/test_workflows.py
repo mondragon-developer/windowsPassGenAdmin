@@ -92,11 +92,12 @@ class Workflows(unittest.TestCase):
                 self.assertEqual(problems(path.read_text(encoding="utf-8")), [])
 
     # A digest of what `Checks` says, with the pins of its actions left out, of what its scanner may ignore,
-    # and of the script that runs the scanner.
+    # and of the two scripts that run the scanner and the auditor.
     AGREED = {
-        ".github/workflows/ci.yml": "1c9cf20c1c6a4012cbfb7ecd5f9ea9f7749daf7826316486c5847e22be49e803",
+        ".github/workflows/ci.yml": "5c1a66f2da5d92d2c846ab912b92115e0cfd284bdbf1a38d46faa1ae63e3c682",
         ".gitleaks.toml": "a04384819951305ac932bd0064da731acf23f7569d49cbebcc3efc91f5d609dc",
         "tests/history_scan.py": "4d99b6af61208a4da74186b10cd4b0e935e104a2aa2797a45000cfcd1d1f41ac",
+        "tests/dependency_audit.py": "667bf678c9e38f7c86c962c6779ec38dd137b1aeca78894e4f935935b536aa37",
     }
 
     def test_the_checks_change_only_on_purpose(self):

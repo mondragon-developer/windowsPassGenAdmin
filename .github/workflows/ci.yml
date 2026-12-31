@@ -90,15 +90,5 @@ jobs:
           python-version: '3.11'
       - name: Install the pinned auditor
         run: python -m pip install --disable-pip-version-check --no-input --require-hashes -r requirements-audit.txt
-      - name: Prove that the auditor reports a pin with a known advisory
-        run: |
-          printf 'requests==2.19.1\n' > "$RUNNER_TEMP/known.txt"
-          if python -m pip_audit --strict --no-deps --disable-pip --progress-spinner off -r "$RUNNER_TEMP/known.txt" > "$RUNNER_TEMP/known.out" 2>&1; then
-            echo "The auditor ended in success on a pin with known advisories."
-            exit 1
-          fi
-          grep "PYSEC-2018-28" "$RUNNER_TEMP/known.out"
-      - name: Audit every pinned requirements file
-        run: >-
-          python -m pip_audit --strict --require-hashes --disable-pip --progress-spinner off
-          -r requirements.txt -r requirements-build.txt -r tests/browser.txt -r requirements-audit.txt
+      - name: Prove the auditor on a pin with a known advisory, then audit every pin of every requirements file
+        run: python tests/dependency_audit.py
