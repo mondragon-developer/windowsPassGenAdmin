@@ -18,7 +18,7 @@ INPUTS = [
     "tests/test_migration.py", "tests/test_security.py", "tests/packaged_migration.py",
     "src/vault4/__init__.py", "src/vault4/keys.py", "src/vault4/entries.py", "src/vault4/layout.py",
     "src/vault4/codec.py", "tests/test_vault4.py", "tests/test_vault4_vectors.py", "tests/vault4_vectors.py",
-    "tests/vectors/vault4.json",
+    "tests/vectors/vault4.json", "src/vaults.py", "tests/test_vaults.py",
 ]
 
 
