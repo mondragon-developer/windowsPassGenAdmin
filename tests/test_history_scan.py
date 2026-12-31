@@ -1,7 +1,15 @@
-"""The judgement of `history_scan.py`: a run of the scanner counts only when it shows what it must."""
+"""`history_scan.py`: a run of the scanner counts only when it shows what it must."""
+import contextlib
+import io
+from pathlib import Path
+import shutil
+import sys
+import tempfile
 import unittest
+from unittest import mock
 
-from history_scan import LEAKS, trouble
+import history_scan
+from history_scan import LEAKS, git, main, trouble
 
 CLEAN = "3:42PM INF 148 commits scanned.\n3:42PM INF scanned ~2546755 bytes (2.55 MB) in 781ms\n3:42PM INF no leaks found\n"
 KEY = dict(RuleID="private-key", StartLine=1, Commit="0123456789abcdef0123", Secret="REDACTED")
@@ -24,6 +32,7 @@ class History(unittest.TestCase):
             "git could not be read": (0, unread + "3:38PM WRN no leaks found in partial scan\n", []),
             "an error among commits that were read": (0, CLEAN + "3:38PM ERR [git] error: Could not read 0123abc\n", []),
             "a scan that stopped half way": (0, "3:38PM INF 12 commits scanned.\n3:38PM WRN partial scan completed in 1s\n", []),
+            "a fatal error after a clean summary": (0, CLEAN + "3:38PM FTL could not write the report\n", []),
             "no commit read": (0, "3:38PM INF 0 commits scanned.\n3:38PM INF no leaks found\n", []),
             "no word about commits": (0, "3:38PM INF no leaks found\n", []),
             "a configuration that could not be read": (1, "3:38PM FTL unable to load gitleaks config\n", None),
@@ -61,6 +70,78 @@ class Planted(unittest.TestCase):
         for name, (status, printed, findings) in cases.items():
             with self.subTest(name):
                 self.assertNotEqual(trouble(status, printed, findings, self.PLACES), [])
+
+
+STAND_IN = '''\
+"""Stands in for the scanner: it reports every .pem file under the folder it is run in, and what STAND_IN tells it to."""
+import json, os, pathlib, sys
+
+asked = {"--ignore-gitleaks-allow", "--exit-code=42", "--redact", "--log-opts=--all --diff-merges=first-parent --text"}
+if not asked <= set(sys.argv):
+    sys.exit("the scanner was not asked for " + ", ".join(sorted(asked - set(sys.argv))))
+how = os.environ["STAND_IN"]
+keys = [] if how == "blind" else sorted(path.as_posix() for path in pathlib.Path(".").rglob("*.pem"))
+found = [dict(File=name, RuleID="private-key", StartLine=1, Commit="0" * 40) for name in keys]
+if how == "leak" and not keys:
+    found = [dict(File="src/x.py", RuleID="generic-api-key", StartLine=3, Commit="1" * 40)]
+report = next(word.split("=", 1)[1] for word in sys.argv if word.startswith("--report-path="))
+pathlib.Path(report).write_text(json.dumps(found), encoding="utf-8")
+print("1:00PM INF 2 commits scanned.")
+sys.exit(42 if found else 0)
+'''
+
+
+@unittest.skipUnless(shutil.which("git"), "makes throwaway repositories with git")
+class Run(unittest.TestCase):
+    """The whole script, from a repository to the status it ends with, with a program standing in for the scanner."""
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.scratch = Path(scratch.name)
+        self.repository = self.scratch / "repository"
+        (self.repository / "src").mkdir(parents=True)
+        git(self.repository, "init", "--quiet")
+        git(self.repository, "config", "user.name", "check")
+        git(self.repository, "config", "user.email", "check@example.invalid")
+        for line in ("one", "two"):
+            (self.repository / "src" / "app.py").write_text(line + "\n", encoding="utf-8")
+            git(self.repository, "add", "--all")
+            git(self.repository, "commit", "--quiet", "--message", line)
+        self.stand_in = self.scratch / "stand_in.py"
+        self.stand_in.write_text(STAND_IN, encoding="utf-8")
+
+    def run_with(self, how, repository=None):
+        with mock.patch.dict(history_scan.PLAIN, STAND_IN=how), contextlib.redirect_stdout(io.StringIO()) as said:
+            status = main([sys.executable, str(self.stand_in)], repository or self.repository)
+        return status, said.getvalue()
+
+    def test_a_scanner_that_reports_the_planted_keys_and_nothing_else_passes(self):
+        status, said = self.run_with("honest")
+        self.assertEqual((status, said.splitlines()[0]), (0, "A key planted in 3 places: every one reported."), said)
+
+    def test_a_scanner_that_sees_nothing_fails(self):
+        status, said = self.run_with("blind")
+        self.assertEqual(status, 1)
+        self.assertIn("PROBLEM: with the planted keys, the key planted in src/throwaway.pem was not reported", said)
+        self.assertIn("PROBLEM: with the planted keys, the key planted in merged.pem was not reported", said)
+
+    def test_a_leak_in_the_history_fails(self):
+        status, said = self.run_with("leak")
+        self.assertEqual(status, 1)
+        self.assertIn("PROBLEM: generic-api-key in src/x.py, line 3, commit 111111111111", said)
+
+    def test_a_file_of_quiet_exemptions_fails(self):
+        (self.repository / ".gitleaksignore").touch()
+        status, said = self.run_with("honest")
+        self.assertEqual(status, 1)
+        self.assertIn("PROBLEM: a .gitleaksignore exempts findings without saying why", said)
+
+    def test_a_shallow_checkout_fails(self):
+        git(self.scratch, "clone", "--quiet", "--depth", "1", self.repository.as_uri(), "shallow")
+        status, said = self.run_with("honest", self.scratch / "shallow")
+        self.assertEqual(status, 1)
+        self.assertIn("PROBLEM: this checkout is shallow", said)
 
 
 if __name__ == "__main__":

@@ -3,15 +3,16 @@
     python tests/history_scan.py <the gitleaks program>
 
 Left to itself the scanner fails open: it ends in success when git could not be read, it does not
-look at what a merge commit adds, a comment on a line makes it look away, and any failure of its
-own passes for a finding. So nothing here takes its word. A run counts only when it shows what it
-must. First the scanner is given a throwaway repository with a block shaped like a private key in
-every directory this repository has, and one more that only a merge commit adds, on a line that
-asks to be ignored: it has to report every one of them. Then it reads the real history, and has to
-end without a finding, without an error, and having read commits.
+look at what a merge commit adds or at a file that git was told not to show, a comment on a line
+makes it look away, and any failure of its own passes for a finding. So nothing here takes its
+word. A run counts only when it shows what it must. First the scanner is given a throwaway
+repository with a block shaped like a private key in every directory this repository has, and one
+more that only a merge commit adds, on a line that asks to be ignored, all of them in files that git
+is told not to show: it has to report every one. Then it reads the real history, and has to end
+without a finding, without an error, and having read commits.
 """
-import base64
 import json
+import os
 from pathlib import Path
 import re
 import secrets
@@ -22,31 +23,33 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 LEAKS = 42  # the status asked of the scanner for "leaks found", so that no failure of its own passes for one
 OPTIONS = ["--no-banner", "--no-color", "--redact", "--ignore-gitleaks-allow", f"--exit-code={LEAKS}",
-           "--config", str(ROOT / ".gitleaks.toml"), "--log-opts=--all --diff-merges=first-parent",
-           "--report-format=json"]
+           "--log-opts=--all --diff-merges=first-parent --text", "--report-format=json"]
+# Git as it comes, whatever this machine's own settings say about colours, hooks or files to leave out.
+PLAIN = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 
 
 def git(folder, *words):
-    return subprocess.run(["git", "-C", str(folder), *words], check=True, capture_output=True, text=True).stdout.strip()
+    return subprocess.run(["git", "-C", str(folder), *words], check=True, capture_output=True, text=True, env=PLAIN).stdout.strip()
 
 
 def key_shaped(first_line_ends=""):
-    """Random bytes in the armour of a private key. The armour is put together here, so that this file holds none."""
-    dashes, body = "-" * 5, base64.encodebytes(secrets.token_bytes(1200)).decode()
+    """Random digits in the armour of a private key. The armour is put together here, so that this file holds none."""
+    dashes, body = "-" * 5, "".join(secrets.token_hex(32) + "\n" for line in range(24))
     return f"{dashes}BEGIN PRIVATE KEY{dashes}{first_line_ends}\n{body}{dashes}END PRIVATE KEY{dashes}\n"
 
 
-def plant(folder):
+def plant(folder, root):
     """Makes the throwaway repository in `folder` and returns the files the scanner has to report in it."""
-    places = ["throwaway.pem"] + [f"{name}/throwaway.pem" for name in git(ROOT, "ls-tree", "-r", "-d", "--name-only", "HEAD").splitlines()]
+    places = ["throwaway.pem"] + [f"{name}/throwaway.pem" for name in git(root, "ls-tree", "-r", "-d", "--name-only", "HEAD").splitlines()]
     git(folder, "init", "--quiet")
-    for setting in ("user.name=check", "user.email=check@example.invalid", "commit.gpgsign=false"):
-        git(folder, "config", *setting.split("="))
+    git(folder, "config", "user.name", "check")
+    git(folder, "config", "user.email", "check@example.invalid")
+    (folder / ".gitattributes").write_text("* -diff\n", encoding="utf-8")
     for place in places:
         (folder / place).parent.mkdir(parents=True, exist_ok=True)
         (folder / place).write_text(key_shaped(), encoding="utf-8")
     git(folder, "add", "--all")
-    git(folder, "commit", "--quiet", "--message", "Random bytes shaped like a key, in every directory")
+    git(folder, "commit", "--quiet", "--message", "Random digits shaped like a key, in every directory")
     git(folder, "checkout", "--quiet", "-b", "side")
     git(folder, "commit", "--quiet", "--allow-empty", "--message", "A side branch")
     git(folder, "checkout", "--quiet", "-")
@@ -57,9 +60,10 @@ def plant(folder):
     return places + ["merged.pem"]
 
 
-def scan(scanner, folder, report):
+def scan(scanner, folder, config, report):
     """One run of the scanner over a repository: its status, what it printed, and what it reported (None without a report)."""
-    done = subprocess.run([scanner, "git", *OPTIONS, f"--report-path={report}", "."], cwd=folder, capture_output=True, text=True)
+    done = subprocess.run([*scanner, "git", *OPTIONS, "--config", str(config), f"--report-path={report}", "."],
+                          cwd=folder, capture_output=True, text=True, env=PLAIN)
     printed = re.sub(r"\x1b\[[0-9;]*m", "", done.stdout + done.stderr)
     return done.returncode, printed, json.loads(report.read_text(encoding="utf-8")) if report.exists() else None
 
@@ -85,21 +89,22 @@ def trouble(status, printed, findings, planted=()):
     return found
 
 
-def main(scanner):
+def main(scanner, root=ROOT):
+    """Runs the proof and the scan with `scanner`, a command as a list of words, and returns the status to end with."""
     found = []
-    if (ROOT / ".gitleaksignore").exists():
+    if (root / ".gitleaksignore").exists():
         found.append("a .gitleaksignore exempts findings without saying why; an exemption is an entry of .gitleaks.toml")
-    if git(ROOT, "rev-parse", "--is-shallow-repository") != "false":
+    if git(root, "rev-parse", "--is-shallow-repository") != "false":
         found.append("this checkout is shallow, so not every commit is here to be read")
     with tempfile.TemporaryDirectory() as scratch:
         planted = Path(scratch) / "planted"
         planted.mkdir()
-        places = plant(planted)
-        status, printed, findings = scan(scanner, planted, Path(scratch) / "planted.json")
+        places = plant(planted, root)
+        status, printed, findings = scan(scanner, planted, root / ".gitleaks.toml", Path(scratch) / "planted.json")
         proof = trouble(status, printed, findings, places)
         print(f"A key planted in {len(places)} places:", "NOT every one reported.\n" + printed if proof else "every one reported.")
         found += [f"with the planted keys, {sentence}" for sentence in proof]
-        status, printed, findings = scan(scanner, ROOT, Path(scratch) / "history.json")
+        status, printed, findings = scan(scanner, root, root / ".gitleaks.toml", Path(scratch) / "history.json")
         print(printed.strip())
         found += trouble(status, printed, findings)
     for sentence in found:
@@ -111,4 +116,4 @@ def main(scanner):
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit(__doc__)
-    sys.exit(main(sys.argv[1]))
+    sys.exit(main([sys.argv[1]]))

@@ -91,10 +91,12 @@ class Workflows(unittest.TestCase):
             with self.subTest(workflow=path.name):
                 self.assertEqual(problems(path.read_text(encoding="utf-8")), [])
 
-    # A digest of what `Checks` says, with the pins of its actions left out, and of what its scanner may ignore.
+    # A digest of what `Checks` says, with the pins of its actions left out, of what its scanner may ignore,
+    # and of the script that runs the scanner.
     AGREED = {
         ".github/workflows/ci.yml": "038efa30cd30afb06534105b62317e87de3c8aabffbcdea79e0f55487ccd0384",
-        ".gitleaks.toml": "f3c35c5cebf7b62dbb6b24770481a32abd3ee185abb117e0ce4879d188d9b33c",
+        ".gitleaks.toml": "a04384819951305ac932bd0064da731acf23f7569d49cbebcc3efc91f5d609dc",
+        "tests/history_scan.py": "31f0d6ebf35c615a1b0fd8677773a91d83a1087fd12812efcf2c8fb557bbd6ec",
     }
 
     def test_the_checks_change_only_on_purpose(self):

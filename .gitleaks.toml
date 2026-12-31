@@ -11,7 +11,7 @@ description = "Keys, passphrases and passwords published on purpose: the shared 
 paths = ['''^tests/vectors/vault4\.json$''']
 
 [[allowlists]]
-description = "The known answer of the server-authentication derivation for the published key 00..1f, in the test that checks it and in the plan that quotes that test"
+description = "The constant SERVER_AUTH_KAT in the test that checks it and in the plan that quotes that test: the known answer of the server-authentication derivation for the published key 00..1f"
 condition = "AND"
 paths = ['''^tests/test_vault4\.py$''', '''^design/plans/2026-12-30-phase-1a-vault4-codec\.md$''']
 regexTarget = "match"
