@@ -28,7 +28,7 @@ def open_active(secret):
         answer = input('Type "use this copy" to open it anyway, or press Enter to leave it: ')
         if answer.strip().lower() != "use this copy":
             raise store.VaultError("Not opened.") from None
-        return store.unlock(secret, accept_older=True)
+        return store.unlock(secret, accept_older=older.why)
 
 
 def upgrade(secret):

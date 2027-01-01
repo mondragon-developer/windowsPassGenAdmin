@@ -63,7 +63,10 @@ def error(message, status=400):
 
 
 def older(exc):
-    """The answer to a passphrase that opens an older copy: why, for the page to ask whether to use it."""
+    """The answer to a passphrase that opens an older copy: why, for the page to ask whether to use it.
+
+    The yes is that reason sent back in `accept_older`. It takes the file only while the reason still holds.
+    """
     return jsonify(ok=False, error=str(exc), older=exc.why), 409
 
 
@@ -174,7 +177,7 @@ def verify():
             return authenticate(pin) or (jsonify(ok=False, upgrade=True), 403)
         # Unlocking is the check, so the passphrase is derived only once.
         try:
-            key = store.unlock(pin, accept_older=g.body.get("accept_older") is True)
+            key = store.unlock(pin, accept_older=g.body.get("accept_older"))
         except vaults.NotNewest as exc:
             return older(exc)
         return refused() if key is None else start_session(key)
@@ -413,7 +416,7 @@ def read_file():
     if failure:
         return failure
     try:
-        key = store.open_file(path, g.body.get("pin"), accept_older=g.body.get("accept_older") is True)
+        key = store.open_file(path, g.body.get("pin"), accept_older=g.body.get("accept_older"))
     except vaults.NotNewest as exc:
         return older(exc)
     if key is None:

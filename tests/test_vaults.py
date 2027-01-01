@@ -177,8 +177,14 @@ class Files(unittest.TestCase):
         self.assertNotIsInstance(refused.exception, (vaults.Locked, codec.PassphraseRefused))
         self.assertEqual(self.memory.path.read_bytes(), record)
         with self.assertRaises(codec.PassphraseRefused):  # who does not have the passphrase is told nothing else
-            vaults.unlock(self.path, NEXT, self.memory, accept_older=True)
-        held, entries = vaults.unlock(self.path, MASTER, self.memory, accept_older=True)
+            vaults.unlock(self.path, NEXT, self.memory, accept_older=OLDER)
+        # The yes is the reason that was given, handed back. Anything else is not a yes to this file.
+        for other in (True, 1, "yes", OLDER + " ", [OLDER], vaults.UNREADABLE):
+            with self.assertRaises(vaults.NotNewest) as again:
+                vaults.unlock(self.path, MASTER, self.memory, accept_older=other)
+            self.assertEqual(again.exception.why, OLDER)
+        self.assertEqual(self.memory.path.read_bytes(), record)
+        held, entries = vaults.unlock(self.path, MASTER, self.memory, accept_older=OLDER)
         self.assertEqual((held.header.revision, texts(entries)), (1, [ITEM]))
         # From then on it is the newest: it opens without a question and the next save goes on from it.
         held = vaults.unlock(self.path, MASTER, self.memory)[0]
@@ -240,7 +246,7 @@ class Files(unittest.TestCase):
         self.older_copy()
         record = self.memory.path.read_bytes()
         with patch.object(vault, "atomic_write", side_effect=OSError("no space left")), self.assertRaises(OSError):
-            vaults.unlock(self.path, MASTER, self.memory, accept_older=True)
+            vaults.unlock(self.path, MASTER, self.memory, accept_older=OLDER)
         # The record could be read when the file was compared and is withheld when the yes is to be kept:
         # it is not begun again, which would drop the other vault from it.
         read = vault.contents
@@ -253,7 +259,7 @@ class Files(unittest.TestCase):
             return read(path)
 
         with patch.object(vault, "contents", side_effect=withheld), self.assertRaises(seen.Unreadable):
-            vaults.unlock(self.path, MASTER, self.memory, accept_older=True)
+            vaults.unlock(self.path, MASTER, self.memory, accept_older=OLDER)
         self.assertEqual((self.memory.path.read_bytes(), reads.count(self.memory.path)), (record, 2))
         self.assert_locked(self.held)
 
@@ -266,8 +272,10 @@ class Files(unittest.TestCase):
                 self.assertEqual(refused.exception.why, "This computer's record of the vaults it has opened cannot be "
                                  "read, so it cannot tell whether this file is the newest one.")
                 self.assert_locked(self.held)
+                with self.assertRaises(vaults.NotNewest):  # a yes to an older save is not a yes to this
+                    vaults.unlock(self.path, MASTER, self.memory, accept_older=OLDER)
                 self.assertEqual(self.memory.path.read_bytes(), damage)
-                held = vaults.unlock(self.path, MASTER, self.memory, accept_older=True)[0]
+                held = vaults.unlock(self.path, MASTER, self.memory, accept_older=refused.exception.why)[0]
                 self.assertEqual(self.memory.newest(held.header.vault_id), seen.Mark.of(held.header))
                 self.assertEqual(vaults.read(self.path, self.held, self.memory), self.entries)
 
@@ -314,6 +322,72 @@ class Files(unittest.TestCase):
                 with self.assertRaises(vaults.NotNewest) as refused:
                     review(files, rotate=rotate)
                 self.assertEqual(str(refused.exception), f"{named}: {OLDER} Open it with Open File to review it first.")
+        self.assertEqual(self.memory.path.read_bytes(), record)
+
+    def left_behind(self, rotate):
+        """A vault moved by copying, then a change of passphrase over both files. Returns the file left behind."""
+        left = self.path.with_name("left.vault")
+        left.write_bytes(self.path.read_bytes())  # save 1 stays under another name
+        self.add()  # and the vault itself goes on to save 2
+        review = vaults.Review(self.memory)
+        files = [(left, left.read_bytes()), (self.path, self.path.read_bytes())]
+        rewritten = [review.successor(path, data, MASTER, NEXT, rotate=rotate)[1] for path, data in files]
+        review.settle()
+        record = self.memory.path.read_bytes()
+        for (path, _), data in zip(files, rewritten):
+            path.write_bytes(data)
+        self.assertEqual(self.memory.path.read_bytes(), record)  # the review itself moved nothing
+        review.written()
+        return left
+
+    def test_a_change_that_is_written_leaves_the_copy_that_was_let_through_an_older_copy(self):
+        left = self.left_behind(rotate=False)
+        with self.assertRaises(vaults.NotNewest) as refused:
+            vaults.unlock(left, NEXT, self.memory)
+        self.assertEqual(refused.exception.why, "This file is save 2 of the vault. The last one this computer opened "
+                         "was save 3. Anything saved after save 2 is not in this file.")
+        held, entries = vaults.unlock(self.path, NEXT, self.memory)
+        self.assertEqual((texts(entries), self.memory.newest(held.header.vault_id)), ([ITEM, OTHER], seen.Mark.of(held.header)))
+
+    def test_with_a_new_key_the_complete_file_is_not_taken_for_the_old_one(self):
+        left = self.left_behind(rotate=True)
+        with self.assertRaises(vaults.NotNewest) as refused:
+            vaults.unlock(left, NEXT, self.memory)
+        self.assertEqual(refused.exception.why, "This file comes from before the key of the vault was last replaced, or "
+                         "from another copy of the vault. Anything saved since then is not in this file.")
+        held, entries = vaults.unlock(self.path, NEXT, self.memory)
+        self.assertEqual((texts(entries), held.header.epoch, self.memory.newest(held.header.vault_id)),
+                         ([ITEM, OTHER], 2, seen.Mark.of(held.header)))
+
+    def test_the_record_follows_the_newest_file_of_a_vault_whatever_the_order(self):
+        first = self.path.read_bytes()
+        self.add()
+        second = self.path.read_bytes()
+        # The newer file wins wherever it stands. Of two that are the same, the first one met does: with a
+        # new key each becomes a copy of its own, and the first is the active vault when it is among them.
+        cases = (([first, second], False, 1), ([second, first], False, 0), ([first, second], True, 1),
+                 ([second, first], True, 0), ([second, second], True, 0))
+        for number, (files, rotate, winner) in enumerate(cases):
+            memory = seen.Memory(self.path.with_name(f"unknown-{number}.json"))  # a computer that knows no vault
+            review = vaults.Review(memory)
+            rewritten = [review.successor("a file", data, MASTER, NEXT, rotate=rotate)[1] for data in files]
+            review.settle()
+            self.assertFalse(memory.path.exists())
+            review.written()
+            became = codec.open_with_passphrase(rewritten[winner], NEXT).header
+            self.assertEqual(memory.newest(became.vault_id), seen.Mark.of(became))
+
+    def test_a_review_that_wrote_nothing_or_cannot_write_the_record_moves_nothing(self):
+        record = self.memory.path.read_bytes()
+        review = vaults.Review(self.memory)
+        self.assertEqual(review.count(self.path, self.path.read_bytes(), MASTER), 1)
+        review.settle()
+        review.written()  # a plan counts and rewrites nothing: there is nothing to follow
+        self.assertEqual(self.memory.path.read_bytes(), record)
+        review = vaults.Review(self.memory)
+        review.successor(self.path, self.path.read_bytes(), MASTER, NEXT)
+        with patch.object(vault, "atomic_write", side_effect=OSError("no space left")):
+            review.written()  # the files are written by then: the change is not a failed one for it
         self.assertEqual(self.memory.path.read_bytes(), record)
 
     def test_a_review_cannot_tell_without_the_record(self):

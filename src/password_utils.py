@@ -230,7 +230,9 @@ def set_password_file_path(path, persist=True, create_dirs=False, *, pin=None, p
                     raise VaultError("Vault changed. Try again.")
                 vault.atomic_write(target, encoded)
             elif data is not None:
-                vaults.unlock(target, pin, _memory())
+                # Compared here and taken in by the unlock that follows the change: the record does
+                # not move before the settings are written.
+                vaults.confirm(target, pin, _memory())
             elif len(others) < len(managed):
                 raise VaultError("Managed vault missing. Restore the original file.")
             else:
@@ -292,10 +294,11 @@ def _usable(pin):
     return isinstance(pin, str) and 0 < len(pin) <= 4096
 
 
-def open_file(path, pin, *, accept_older=False):
+def open_file(path, pin, *, accept_older=None):
     """The key of any vault file, or None when the passphrase is refused.
 
-    An older copy of a vault this computer has opened raises `vaults.NotNewest`, unless the person accepts it.
+    An older copy of a vault this computer has opened raises `vaults.NotNewest`. `accept_older` is the
+    person's yes to it: the reason that exception gave, handed back.
     """
     with transaction():
         _read_env_file()  # refuse a newer profile and finish an interrupted change first
@@ -308,7 +311,7 @@ def open_file(path, pin, *, accept_older=False):
         return held
 
 
-def unlock(pin, *, accept_older=False):
+def unlock(pin, *, accept_older=None):
     """The key of the active vault. An older profile never unlocks, it can only be upgraded."""
     with transaction():
         values = _read_env_file()
@@ -380,9 +383,10 @@ def set_pin(pin, persist=True):
 
 
 def _review(values, current, action):
-    """Run `action` on every registered vault. Returns (path, revision, result) rows and writes nothing.
+    """Run `action` on every registered vault. Returns the review and its (path, revision, result) rows.
 
-    An older copy among them is refused, unless the newest file of the same vault is among them too.
+    Nothing is written. An older copy among the vaults is refused, unless the newest file of the same
+    vault is among them too.
     """
     is_current = _is_current(values)
     if not is_current and not verify_pin(current):
@@ -398,7 +402,7 @@ def _review(values, current, action):
         if data is None:
             raise VaultError(f"Registered vault missing: {path}. Restore it, or remove its path from "
                              "OTHER_VAULTS in the settings file, and try again.")
-        if any(Path(path).samefile(seen) for seen, _, _ in reviewed):
+        if any(Path(path).samefile(other) for other, _, _ in reviewed):
             raise VaultError("Two vault paths refer to the same file.")
         if is_current and not data.startswith(vault4.PREFIX):
             raise VaultError("Older vault format. Upgrade or re-encrypt this file first.")
@@ -408,12 +412,12 @@ def _review(values, current, action):
             raise VaultError("Incorrect current passphrase.") from None
         reviewed.append((path, rotation.digest(data), result))
     review.settle()
-    return reviewed
+    return review, reviewed
 
 
 def change_plan(current):
     with transaction():
-        reviewed = _review(_read_env_file(), current, lambda review, path, data, legacy: review.count(
+        _, reviewed = _review(_read_env_file(), current, lambda review, path, data, legacy: review.count(
             path, data, current, legacy=legacy))
         return [dict(path=path, count=count, revision=revision) for path, revision, count in reviewed]
 
@@ -426,7 +430,7 @@ def change_pin(current, new, *, expected=None, rotate=False):
     _require_strong(new)
     with transaction():
         values = _read_env_file()
-        reviewed = _review(values, current, lambda review, path, data, legacy: review.successor(
+        review, reviewed = _review(values, current, lambda review, path, data, legacy: review.successor(
             path, data, current, new, rotate=rotate, legacy=legacy))
         rows = [dict(path=path, count=count, revision=revision) for path, revision, (count, _) in reviewed]
         if expected is not None and expected != rows:
@@ -454,6 +458,7 @@ def change_pin(current, new, *, expected=None, rotate=False):
                     rotation.cleanup(ENV_FILE_PATH.parent, records)
                 raise
             _finish_rotation(values, records)
+            review.written()
             return
         if rotation.digest(vault.contents(path)) != old_digest:
             raise VaultError("Vault changed. Review it again.")
@@ -464,6 +469,7 @@ def change_pin(current, new, *, expected=None, rotate=False):
         if upgrade:
             _make_official(values)
             _write_env_file(values)
+        review.written()
 
 
 def _require_key(held):

@@ -78,29 +78,30 @@ def opens(path, passphrase):
 def confirm(path, passphrase, memory):
     """Raise unless the passphrase opens the file and the file is not an older copy. Nothing is remembered.
 
-    This is the passphrase asked again inside a session. It hands out no key and takes no file for the
-    newest: only an unlock, a read or a save does.
+    This is for the passphrase asked again inside a session, and for the file a change of path points
+    to. It hands out no key and takes no file for the newest.
     """
     why = _behind(codec.open_with_passphrase(_stored(path), passphrase).header, memory)
     if why:
         raise NotNewest(why)
 
 
-def unlock(path, passphrase, memory, *, accept_older=False):
+def unlock(path, passphrase, memory, *, accept_older=None):
     """The key and the entries of a file that the passphrase opens.
 
     A file that is older than the newest one this computer has accepted for the vault is refused
-    with `NotNewest`. With `accept_older` the person has been told and takes it: from then on it
-    is the newest.
+    with `NotNewest`. `accept_older` is the person's yes: the reason they were given, handed back.
+    With it the file is taken, and from then on it is the newest. A yes to another reason is not a
+    yes to this file: it is refused again, with the reason it has now.
     """
     opened = codec.open_with_passphrase(_stored(path), passphrase)
     why = _behind(opened.header, memory)
     if not why:
         _follow(opened.header, memory)
-    elif accept_older:
+    elif why == accept_older:
         # This has to be kept: without it every read that follows is refused. A record that could not
         # be read is begun again here, on the person's yes, and nowhere else.
-        memory.record(opened.header, anew=why == UNREADABLE)
+        memory.record(opened.header, anew=why is UNREADABLE)
     else:
         raise NotNewest(why)
     return Held(opened.master_key, opened.header), opened.entries
@@ -149,35 +150,49 @@ class Review:
 
     An older copy among them is refused. One older copy is let through: the one whose vault has its
     newest file in the same review. A vault moved by copying leaves such a file registered, and
-    nothing of that vault is missing from what the change rewrites. Nothing is remembered.
+    nothing of that vault is missing from what the change rewrites.
+
+    The review remembers nothing. When the change is in the files, `written` moves the record on to
+    what the newest file of each vault became. The copy that was let through has been rewritten as
+    well, and from then on only the record tells the two apart.
     """
 
     def __init__(self, memory):
         self._memory = memory
         self._older = {}  # vault id -> (path, why) of the first older copy met
-        self._newest = set()  # ids of the vaults whose newest file was met
+        self._newest = {}  # vault id -> the header of the newest file met
+        self._becomes = {}  # vault id -> the header of what that file is rewritten into
 
     def _opened(self, path, data, passphrase):
+        """The file opened, and whether it is the newest of its vault met so far."""
         opened = codec.open_with_passphrase(data, passphrase)
-        why = _behind(opened.header, self._memory)
+        header = opened.header
+        why = _behind(header, self._memory)
         if why:
-            self._older.setdefault(opened.header.vault_id, (path, why))
-        else:
-            self._newest.add(opened.header.vault_id)
-        return opened
+            self._older.setdefault(header.vault_id, (path, why))
+            return opened, False
+        kept = self._newest.get(header.vault_id)
+        newest = kept is None or (layout.not_older(header, kept) and not layout.not_older(kept, header))
+        if newest:
+            self._newest[header.vault_id] = header
+        return opened, newest
 
     def count(self, path, data, passphrase, *, legacy=False):
         """How many entries the file holds."""
         if data.startswith(layout.PREFIX):
-            return len(self._opened(path, data, passphrase).entries)
+            return len(self._opened(path, data, passphrase)[0].entries)
         return len(vault.decode(data, passphrase, migrate=legacy))
 
     def successor(self, path, data, current, new, *, rotate=False, legacy=False):
         """The entry count and the bytes the file becomes under a new passphrase."""
         if data.startswith(layout.PREFIX):
-            opened = self._opened(path, data, current)
+            opened, newest = self._opened(path, data, current)
             rewrite = codec.rotate if rotate else codec.change_passphrase
-            return len(opened.entries), rewrite(opened, new)
+            encoded = rewrite(opened, new)
+            if newest:
+                # Opened with its new passphrase first, like every header the record is given.
+                self._becomes[opened.header.vault_id] = codec.open_with_passphrase(encoded, new).header
+            return len(opened.entries), encoded
         records = vault.decode(data, current, migrate=legacy)
         return len(records), fresh(records, new)
 
@@ -189,3 +204,13 @@ class Review:
         for vault_id, (path, why) in self._older.items():
             if vault_id not in self._newest:
                 raise NotNewest(why, path)
+
+    def written(self):
+        """Move the record on to what the newest file of each vault became.
+
+        Call it once the change is in the files, and not before: the record may stay behind a file
+        and may never run ahead of one. Like every move of the record after a write, it does not
+        fail when the record cannot be written.
+        """
+        for header in self._becomes.values():
+            _follow(header, self._memory)
