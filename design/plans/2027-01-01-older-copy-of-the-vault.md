@@ -2128,7 +2128,7 @@ with
 
 - [ ] **Step 2: Ask when unlocking and when opening another file**
 
-In `web/app.js`, six replacements.
+In `web/app.js`, eight replacements.
 
 Replace
 
@@ -2152,7 +2152,10 @@ Replace
 with
 
 ```javascript
-    let data = await post(firstRun ? '/pin/set' : '/pin/verify', { pin: pinInput.value });
+    // The passphrase as it was typed. The field stays on screen behind the question and is not
+    // read again.
+    const pin = pinInput.value;
+    let data = await post(firstRun ? '/pin/set' : '/pin/verify', { pin });
     if (data.older) {
       // The passphrase opens an older copy. The profile exists by now, even when setup is what
       // found the file, so the answer goes to the unlock route either way.
@@ -2161,11 +2164,45 @@ with
       // server answers with the reason it has now and the person is asked again.
       while (data.older) {
         data = await askOlder(data.older)
-          ? await post('/pin/verify', { pin: pinInput.value, accept_older: data.older })
+          ? await post('/pin/verify', { pin, accept_older: data.older })
           : { error: 'Not opened.' };
       }
-      if (!data.ok) pinInput.value = '';
+      if (!data.ok) {
+        pinInput.value = '';
+        pinInput.focus();
+      }
     }
+```
+
+Replace
+
+```javascript
+      if (firstRun) {
+        leaveFirstRun();
+        pinMessage.textContent = 'Enter your master passphrase or previous PIN.';
+      }
+```
+
+with
+
+```javascript
+      if (firstRun) leaveFirstRun();
+```
+
+Replace
+
+```javascript
+function leaveFirstRun() {
+  const repeat = document.getElementById('setupRepeat');
+```
+
+with
+
+```javascript
+function leaveFirstRun() {
+  const repeat = document.getElementById('setupRepeat');
+  // From here on the dialog unlocks a vault that exists: it stops telling the person to create one.
+  if (firstRun) pinMessage.textContent = 'Enter your master passphrase or previous PIN.';
 ```
 
 Replace
@@ -2173,7 +2210,6 @@ Replace
 ```javascript
     input.focus();
   });
-}
 ```
 
 with
@@ -2200,7 +2236,6 @@ function finishOlder(result) {
   const resolve = olderResolver;
   olderResolver = null;
   if (resolve) resolve(result);
-}
 ```
 
 Replace
@@ -2298,6 +2333,7 @@ def older_copy(browser, path, phrase):
         if shown:
             expect(tab.locator("#pinModal")).to_be_visible()
             expect(tab.locator("#pinError")).to_have_text(shown)
+            expect(tab.locator("#pinInput")).to_be_focused()
             assert tab.input_value("#pinInput") == ""
     expect(tab.locator("#pinModal")).to_be_hidden()
     reveal(tab, phrase)
@@ -2360,6 +2396,25 @@ Expected: the copy's suite, 175 tests, OK; then `PASS: packaged UI migration, ex
 ```bash
 git add web/index.html web/app.js tests/browser_native.py README.md
 git commit -m "Ask in the page before an older copy is opened" -m "When the passphrase opens an older copy, the page shows the reason the server gives and two buttons, Do not open and Use this copy anyway. It asks when unlocking, at first set-up and in Open File. The browser check of the packaged application puts an older copy back and goes through both answers."
+```
+
+**Amended after the review of this task.** The first commit of the task, `7fa5f1c`, was made from this plan as it stood then. Its review found one thing that matters and two small ones in the page, and the three are changed. `web/app.js` and `tests/browser_native.py` are given above as they stand after the change.
+
+- After a no at first set-up, the dialog went on telling the person to create a passphrase, above a button that unlocks: `leaveFirstRun` reset the button and the fields and not the words. Now leaving first run changes the words too, in that one function, and the upgrade branch no longer sets them itself.
+- After a no, the focus was not given back to the passphrase field. Now it is.
+- The yes read the passphrase field again, which stays on screen behind the question. Now the passphrase is taken once, before the question.
+
+The review also notes what the browser check does not run: the question in Open File and at first set-up. The packaged check cannot drive the native file chooser, and its harness gives a test no first-run capability. The server side of both is tested in Task 2.
+
+The change is the second commit of the task:
+
+- [ ] **Step 6: Say the right words after a no at first set-up**
+
+Put `web/app.js` and `tests/browser_native.py` in place as Steps 2 and 3 give them. Check the script (`node --check web/app.js`) and run the whole suite: 216 tests, OK. The packaged check with the browser is run on the commit as in Step 4.
+
+```bash
+git add web/app.js tests/browser_native.py
+git commit -m "Say the right words after a no at first set-up, and give the field back" -m "When set-up finds a vault that is an older copy and the person says no, the dialog went on telling them to create a passphrase, above a button that unlocks. Leaving first run now changes the words as well, in one place. After a no the focus returns to the passphrase field, and the passphrase is taken once, before the question, so the field behind it is not read again."
 ```
 
 ---
