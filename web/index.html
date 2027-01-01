@@ -251,8 +251,20 @@
         <p id="confirmPinError" class="error" style="display:none;"></p>
       </div>
     </div>
+
+    <!-- An older copy of a vault: the person is told why, and decides. Last, so that it stands over the others. -->
+    <div id="olderModal" class="modal">
+      <div class="modal-content">
+        <h2>⚠️ An older copy</h2>
+        <p id="olderText"></p>
+        <div class="path-buttons">
+          <button id="olderRefuse" class="btn-primary">Do not open</button>
+          <button id="olderAccept" class="btn-secondary">Use this copy anyway</button>
+        </div>
+      </div>
+    </div>
   </div>
 
-  <script src="app.js?v=12"></script>
+  <script src="app.js?v=13"></script>
 </body>
 </html>

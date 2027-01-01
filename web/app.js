@@ -41,6 +41,7 @@ let pathShown = false;              // is the save location currently displayed
 let currentViewPath = null;         // file backing the visible list (null = default store)
 let editingIndex = null;            // entry index being edited
 let confirmPinResolver = null;      // resolves the pending confirm dialog
+let olderResolver = null;           // resolves the pending question about an older copy
 let confirmHandsBack = false;       // Confirm returns the typed value instead of checking it
 let idleTimer = null;
 const IDLE_MS = 30000;              // lock after 30s of inactivity
@@ -173,7 +174,20 @@ pinSubmit.addEventListener('click', async () => {
   }
   pinSubmit.disabled = true;
   try {
-    const data = await post(firstRun ? '/pin/set' : '/pin/verify', { pin: pinInput.value });
+    let data = await post(firstRun ? '/pin/set' : '/pin/verify', { pin: pinInput.value });
+    if (data.older) {
+      // The passphrase opens an older copy. The profile exists by now, even when setup is what
+      // found the file, so the answer goes to the unlock route either way.
+      if (firstRun) leaveFirstRun();
+      // The yes is the reason that was shown, sent back. If the file has changed meanwhile, the
+      // server answers with the reason it has now and the person is asked again.
+      while (data.older) {
+        data = await askOlder(data.older)
+          ? await post('/pin/verify', { pin: pinInput.value, accept_older: data.older })
+          : { error: 'Not opened.' };
+      }
+      if (!data.ok) pinInput.value = '';
+    }
     if (data.ok && data.token) {
       sessionToken = data.token;
       leaveFirstRun();
@@ -258,6 +272,25 @@ function openConfirmPin(message) {
   });
 }
 
+// Say why a file is not the newest one this computer knows, and ask whether to use it.
+// Resolves true only when the person says so: false on "Do not open" and when the page locks.
+function askOlder(why) {
+  return new Promise((resolve) => {
+    olderResolver = resolve;
+    document.getElementById('olderText').textContent = why;
+    document.getElementById('olderModal').classList.add('active');
+    document.getElementById('olderRefuse').focus();
+  });
+}
+
+function finishOlder(result) {
+  document.getElementById('olderModal').classList.remove('active');
+  document.getElementById('olderText').textContent = '';
+  const resolve = olderResolver;
+  olderResolver = null;
+  if (resolve) resolve(result);
+}
+
 function finishConfirmPin(result) {
   document.getElementById('confirmPinModal').classList.remove('active');
   document.getElementById('confirmPinInput').value = '';
@@ -316,6 +349,7 @@ function closeAllModals() {
     if (modal) modal.classList.remove('active');
   });
   if (confirmPinResolver) finishConfirmPin(false);
+  if (olderResolver) finishOlder(false);
 }
 
 // Lock the whole app: drop the in-memory PIN, hide everything, re-prompt.
@@ -430,6 +464,8 @@ function setupEventListeners() {
   // Confirm-PIN modal (reveal + edit confirmation)
   document.getElementById('confirmPinSubmit').addEventListener('click', submitConfirmPin);
   document.getElementById('confirmPinCancel').addEventListener('click', () => finishConfirmPin(false));
+  document.getElementById('olderRefuse').addEventListener('click', () => finishOlder(false));
+  document.getElementById('olderAccept').addEventListener('click', () => finishOlder(true));
   document.getElementById('confirmPinInput').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') submitConfirmPin();
   });
@@ -1123,9 +1159,20 @@ async function openPasswordFile() {
     if (currentViewPath && currentViewPath !== browseData.path) hideSensitiveUI();
 
     // Now read the selected file with its own passphrase. The typed value lives
-    // only inside this callback, which ends as soon as the request has left.
-    const data = await requestFilePassphrase()
-      .then(pin => pin && post('/file/read', { path: browseData.path, pin }));
+    // only inside this callback. It ends as soon as the request has left, or, when
+    // the file is an older copy, as soon as the person has answered or the page locks.
+    const data = await requestFilePassphrase().then(async pin => {
+      if (!pin) return false;
+      const read = { path: browseData.path, pin };
+      let answer = await post('/file/read', read);
+      // The yes is the reason that was shown, sent back: as at unlock, a file that has changed
+      // meanwhile is asked about again.
+      while (answer.older) {
+        if (!(await askOlder(answer.older))) return pinVerified && { error: 'Not opened.' };
+        answer = await post('/file/read', { ...read, accept_older: answer.older });
+      }
+      return answer;
+    });
     if (data) showFile(data);
   } catch (error) {
     showMessage('❌ Error opening password file');

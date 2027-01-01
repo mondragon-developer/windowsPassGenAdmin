@@ -91,6 +91,39 @@ def check_foreground_validation(page):
     expect(page.locator(".password-value").last).to_be_visible()
 
 
+def older_copy(browser, path, phrase):
+    """The page says why an older copy is not opened, and opens it only when the person says so."""
+    tab = browser.new_page()
+    unlock(tab, phrase)
+    older = Path(path).read_bytes()
+    tab.fill("#site", "later.invalid")
+    tab.fill("#username", "test")
+    tab.click("#pasteCustom")
+    tab.fill("#generated", "saved after the copy")
+    tab.click("#save")
+    expect(tab.locator("#generated")).to_have_value("")
+    Path(path).write_bytes(older)
+    for button, shown in (("#olderRefuse", "Not opened."), ("#olderAccept", None)):
+        tab.goto(URL)
+        expect(tab.locator("#pinSubmit")).to_be_enabled()
+        tab.fill("#pinInput", phrase)
+        tab.click("#pinSubmit")
+        expect(tab.locator("#olderModal")).to_be_visible()
+        expect(tab.locator("#olderText")).to_contain_text("The last one this computer opened was save")
+        assert tab.locator("main").get_attribute("inert") is not None  # nothing is unlocked while the question stands
+        tab.click(button)
+        expect(tab.locator("#olderModal")).to_be_hidden()
+        if shown:
+            expect(tab.locator("#pinModal")).to_be_visible()
+            expect(tab.locator("#pinError")).to_have_text(shown)
+            assert tab.input_value("#pinInput") == ""
+    expect(tab.locator("#pinModal")).to_be_hidden()
+    reveal(tab, phrase)
+    assert "later.invalid" not in tab.content()
+    assert Path(path).read_bytes() == older
+    tab.close()
+
+
 def exercise(browser, home, first):
     errors = []
     ctx = browser.new_context(permissions=[], viewport={"width": 1420, "height": 960})
@@ -153,7 +186,6 @@ def main():
         print("Test browser", browser.version, flush=True)
         with launch(binary, home):
             exercise(browser, home, first)
-        browser.close()
         with launch(binary, home):
             api("pin/verify", {"pin": NEW}, expected=403)
             token = api("pin/verify", {"pin": FINAL})["token"]
@@ -164,7 +196,9 @@ def main():
             api("path", {"path": str(first), "current": FINAL}, token)
             restored = api("passwords", token=token)
             assert [json.loads(row) for row in restored["entries"]] == RECORDS
-    print("PASS: packaged UI migration, exact edit, two vaults, tab revocation and restart")
+            older_copy(browser, first, FINAL)
+        browser.close()
+    print("PASS: packaged UI migration, exact edit, two vaults, tab revocation, restart and an older copy")
 
 
 if __name__ == "__main__":
