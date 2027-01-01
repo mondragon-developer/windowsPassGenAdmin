@@ -174,7 +174,10 @@ pinSubmit.addEventListener('click', async () => {
   }
   pinSubmit.disabled = true;
   try {
-    let data = await post(firstRun ? '/pin/set' : '/pin/verify', { pin: pinInput.value });
+    // The passphrase as it was typed. The field stays on screen behind the question and is not
+    // read again.
+    const pin = pinInput.value;
+    let data = await post(firstRun ? '/pin/set' : '/pin/verify', { pin });
     if (data.older) {
       // The passphrase opens an older copy. The profile exists by now, even when setup is what
       // found the file, so the answer goes to the unlock route either way.
@@ -183,10 +186,13 @@ pinSubmit.addEventListener('click', async () => {
       // server answers with the reason it has now and the person is asked again.
       while (data.older) {
         data = await askOlder(data.older)
-          ? await post('/pin/verify', { pin: pinInput.value, accept_older: data.older })
+          ? await post('/pin/verify', { pin, accept_older: data.older })
           : { error: 'Not opened.' };
       }
-      if (!data.ok) pinInput.value = '';
+      if (!data.ok) {
+        pinInput.value = '';
+        pinInput.focus();
+      }
     }
     if (data.ok && data.token) {
       sessionToken = data.token;
@@ -194,10 +200,7 @@ pinSubmit.addEventListener('click', async () => {
       onUnlocked('Vault unlocked.');
     } else if (data.upgrade) {
       // An older vault has a profile from now on, even when setup is what found it.
-      if (firstRun) {
-        leaveFirstRun();
-        pinMessage.textContent = 'Enter your master passphrase or previous PIN.';
-      }
+      if (firstRun) leaveFirstRun();
       pinInput.value = '';
       showChange(true);
     } else {
@@ -213,6 +216,8 @@ pinSubmit.addEventListener('click', async () => {
 
 function leaveFirstRun() {
   const repeat = document.getElementById('setupRepeat');
+  // From here on the dialog unlocks a vault that exists: it stops telling the person to create one.
+  if (firstRun) pinMessage.textContent = 'Enter your master passphrase or previous PIN.';
   setupToken = null;
   firstRun = false;
   repeat.value = '';

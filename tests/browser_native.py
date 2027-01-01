@@ -116,6 +116,7 @@ def older_copy(browser, path, phrase):
         if shown:
             expect(tab.locator("#pinModal")).to_be_visible()
             expect(tab.locator("#pinError")).to_have_text(shown)
+            expect(tab.locator("#pinInput")).to_be_focused()
             assert tab.input_value("#pinInput") == ""
     expect(tab.locator("#pinModal")).to_be_hidden()
     reveal(tab, phrase)
