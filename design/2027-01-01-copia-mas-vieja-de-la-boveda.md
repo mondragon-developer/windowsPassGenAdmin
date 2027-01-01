@@ -190,3 +190,36 @@ Dos límites más, que se suman a «Lo que no cubre»:
   Pasar del uno al otro con «Change Path» no: se niega. Para usar el otro hay
   que ponerlo en el lugar del archivo de la bóveda y desbloquear; la
   aplicación pregunta y, con un sí, lo toma.
+
+## Dos ajustes más, hallados al revisar la segunda tarea del plan
+
+**4. Cuando un cambio de frase queda escrito, la memoria avanza.** El ajuste 1
+deja pasar, en un cambio de frase, una copia más vieja cuando el archivo más
+nuevo de su bóveda también está en la lista. El cambio reescribe los dos. Si la
+memoria se quedaba donde estaba, después del cambio ya no distinguía el uno del
+otro: la copia vieja se abría sin pregunta y, cuando el cambio daba una llave
+nueva, la aplicación llegaba a señalar como viejo el archivo completo. La
+revisión lo reprodujo con tres archivos registrados, todos alcanzables con
+«Change Path». Ahora, cuando el cambio ya está en los archivos, la memoria
+avanza a lo que quedó del archivo más nuevo de cada bóveda. A mitad del cambio
+sigue sin escribirse nada. Un efecto visible: un respaldo hecho antes de un
+cambio de frase se anuncia como copia más vieja al abrirlo en esta
+computadora, aunque la bóveda no se haya vuelto a desbloquear.
+
+**5. El «sí» de la persona va atado a la explicación que recibió.** Antes
+bastaba un «sí» a secas. Si un programa de respaldo cambiaba el archivo
+mientras la pregunta estaba en pantalla, ese «sí» aceptaba un archivo distinto
+del que se había explicado. Ahora la página devuelve la explicación misma, y la
+aplicación solo toma el archivo si esa explicación sigue siendo la suya. Si ya
+no lo es, explica otra vez y vuelve a preguntar.
+
+Además, al cambiar la ruta hacia un archivo que ya existe, la memoria ya no
+avanza antes de que la configuración quede escrita. Avanza con el desbloqueo
+que sigue.
+
+Un límite más:
+
+- Si el programa se detiene justo entre escribir los archivos de un cambio de
+  frase y mover la memoria, la memoria se queda atrás hasta que esos archivos
+  se vuelvan a abrir. En ese hueco, una copia que el cambio dejó pasar puede
+  pasar por la más nueva.
