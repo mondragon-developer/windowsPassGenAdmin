@@ -62,6 +62,11 @@ def error(message, status=400):
     return jsonify(ok=False, error=message), status
 
 
+def older(exc):
+    """The answer to a passphrase that opens an older copy: why, for the page to ask whether to use it."""
+    return jsonify(ok=False, error=str(exc), older=exc.why), 409
+
+
 @app.errorhandler(HTTPException)
 def http_error(exc):
     return error(exc.name, exc.code)
@@ -149,7 +154,10 @@ def setup():
             return error("Use the window opened by SecurePass to set up your vault.", 403)
         pin = g.body.get("pin")
         store.set_pin(pin)
-        key = store.unlock(pin)
+        try:
+            key = store.unlock(pin)
+        except vaults.NotNewest as exc:
+            return older(exc)
         if key is None:  # an older vault was found without its settings
             return jsonify(ok=False, upgrade=True), 403
         return start_session(key)
@@ -165,7 +173,10 @@ def verify():
         if store.requires_upgrade(pin):
             return authenticate(pin) or (jsonify(ok=False, upgrade=True), 403)
         # Unlocking is the check, so the passphrase is derived only once.
-        key = store.unlock(pin)
+        try:
+            key = store.unlock(pin, accept_older=g.body.get("accept_older") is True)
+        except vaults.NotNewest as exc:
+            return older(exc)
         return refused() if key is None else start_session(key)
 
 
@@ -331,6 +342,8 @@ def path():
         try:
             store.set_password_file_path(g.body.get("path"), create_dirs=g.body.get("create_dirs") is True,
                                          pin=current, previous=previous)
+        except vaults.NotNewest:
+            raise  # the phrases were right: being told of an older copy is not a failed attempt
         except store.VaultError:
             if previous is not None:
                 sessions.failed()
@@ -399,7 +412,10 @@ def read_file():
     failure = throttled()
     if failure:
         return failure
-    key = store.open_file(path, g.body.get("pin"))
+    try:
+        key = store.open_file(path, g.body.get("pin"), accept_older=g.body.get("accept_older") is True)
+    except vaults.NotNewest as exc:
+        return older(exc)
     if key is None:
         return refused()
     g.session.held[path] = key

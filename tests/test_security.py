@@ -25,6 +25,9 @@ NEXT = "cobalt meadow pebble evening"
 ITEM = dict(site="example.invalid", username="demo", password='  á<&"₿, test  ')
 OTHER = dict(ITEM, site="second.invalid")
 HOST = "127.0.0.1:5000"
+OLDER = ("This file is save 1 of the vault. The last one this computer opened was save 2. "
+         "Anything saved after save 1 is not in this file.")
+ASKED = dict(ok=False, older=OLDER, error=OLDER + " Open it with Open File to review it first.")
 
 
 def vault3(records, secret):
@@ -75,6 +78,14 @@ class Profile(unittest.TestCase):
             self.second.write_bytes(vault3(list(second), secret))
             values.update(PASSWORD_FILE_PATH=str(self.second), OTHER_VAULTS=json.dumps([str(self.path)]))
         store._write_env_file(values)
+
+    def put_back(self, path=None, secret=MASTER):
+        """Save once more into a vault, then put the file from before in its place. Returns that older file."""
+        path = Path(path or self.path)
+        older = path.read_bytes()
+        store.save_password("later.invalid", "demo", "sample", str(path), store.open_file(str(path), secret))
+        path.write_bytes(older)
+        return older
 
     def entries(self, secret=MASTER, path=None):
         path = path or self.path
@@ -213,6 +224,65 @@ class Storage(Profile):
         if os.name == "posix":
             for path in (self.config, self.path):
                 self.assertEqual(path.stat().st_mode & 0o077, 0)
+
+    def test_an_older_copy_is_handed_out_only_when_the_person_takes_it(self):
+        store.set_pin(MASTER)
+        older = self.put_back()
+        before = self.config.read_bytes(), (self.home / "seen.json").read_bytes()
+        for use in (lambda: store.unlock(MASTER), lambda: store.open_file(str(self.path), MASTER),
+                    lambda: store.change_plan(MASTER), lambda: store.change_pin(MASTER, NEXT),
+                    lambda: store.change_pin(MASTER, NEXT, rotate=True)):
+            with self.assertRaises(vaults.NotNewest) as refused:
+                use()
+            self.assertEqual(refused.exception.why, OLDER)
+        # A passphrase asked for inside a session is not the place to decide: the session ends there.
+        with self.assertRaisesRegex(vaults.Locked, "Session locked"):
+            store.verify_pin(MASTER)
+        with self.assertRaisesRegex(vaults.Locked, "Session locked"):
+            store.set_password_file_path(str(self.second), pin=MASTER)
+        # Who does not have the passphrase is told nothing about the file.
+        self.assertIsNone(store.unlock(NEXT, accept_older=True))
+        self.assertFalse(store.verify_pin(NEXT))
+        self.assertEqual((self.path.read_bytes(), self.config.read_bytes(), (self.home / "seen.json").read_bytes(),
+                          self.second.exists()), (older, *before, False))
+        self.assertIsNotNone(store.unlock(MASTER, accept_older=True))
+        self.assertTrue(store.verify_pin(MASTER))
+        self.assertEqual(self.entries(), [ITEM] * 0)
+
+    def test_what_the_record_cannot_tell(self):
+        store.set_pin(MASTER)
+        self.assertIsNotNone(store.unlock(MASTER))
+        record = self.home / "seen.json"
+        earlier = record.read_bytes()
+        self.put_back()
+        with self.assertRaises(vaults.NotNewest):
+            store.unlock(MASTER)
+        record.write_bytes(earlier)  # whoever can write both the vault and the record can put both back
+        self.assertIsNotNone(store.unlock(MASTER))
+        self.put_back()
+        record.unlink()  # a computer without the record takes the first file it is shown
+        self.assertIsNotNone(store.unlock(MASTER))
+        self.assertEqual(self.entries(), [])
+        # And a file written on another computer from an older copy passes when its number is not lower.
+        copy = self.opened()
+        store.save_password("here.invalid", "demo", "sample", str(self.path), store.unlock(MASTER))
+        self.path.write_bytes(vault4.codec.save(copy, [vault4.new_entry("elsewhere.invalid", "demo", "sample")]))
+        self.assertEqual([entry["site"] for entry in self.entries()], ["elsewhere.invalid"])
+
+    def test_the_console_asks_before_it_opens_an_older_copy(self):
+        store.set_pin(MASTER)
+        older = self.put_back()
+        # One answer and no more: a console that went on to its menu would ask again, and the test stops there.
+        with patch.object(cli, "getpass", return_value=MASTER), patch("builtins.input", side_effect=["y"]) as asked, \
+                patch("builtins.print") as printed:
+            self.assertEqual(cli.main(), 1)
+        self.assertEqual([str(call.args[0]) for call in printed.call_args_list][-2:], [OLDER, "Not opened."])
+        self.assertEqual(asked.call_args.args, ('Type "use this copy" to open it anyway, or press Enter to leave it: ',))
+        with patch.object(cli, "getpass", return_value=MASTER), \
+                patch("builtins.input", side_effect=[" Use This Copy ", "4"]), patch("builtins.print"):
+            self.assertEqual(cli.main(), 0)
+        self.assertEqual(self.path.read_bytes(), older)
+        self.assertIsNotNone(store.unlock(MASTER))  # it is the newest now
 
     def test_cli_expired_prompt(self):
         store.set_pin(MASTER)
@@ -1021,7 +1091,7 @@ class Web(Profile):
         self.assertEqual(self.call("save", OTHER, second).status_code, 200)
         self.assertEqual(self.entries(), [ITEM, OTHER])
 
-    def test_an_older_copy_put_back_locks_the_session_until_the_passphrase_is_given(self):
+    def test_an_older_copy_put_back_locks_the_session_and_opens_only_when_the_person_takes_it(self):
         token = self.setup_vault()
         older = self.path.read_bytes()
         self.assertEqual(self.call("save", ITEM, token).status_code, 200)
@@ -1030,9 +1100,148 @@ class Web(Profile):
         self.assertEqual((response.status_code, response.json["error"]), (401, "Session locked. Unlock again."))
         self.assertEqual(self.path.read_bytes(), older)
         self.assertEqual(self.call("generate", {}, token).status_code, 401)  # the session is gone, not refused once
-        token = self.call("pin/verify", {"pin": MASTER}).json["token"]
+        # The passphrase alone no longer brings the older copy in. The person is told why, as often as they
+        # ask, and being told is not a failed attempt. Only a plain yes takes the file.
+        for body in [dict(pin=MASTER)] * sessions.MAX_FAILURES + [dict(pin=MASTER, accept_older="yes"),
+                                                                   dict(pin=MASTER, accept_older=1)]:
+            response = self.call("pin/verify", body)
+            self.assertEqual((response.status_code, response.json), (409, ASKED))
+        # Who does not have the passphrase is told nothing about the file.
+        response = self.call("pin/verify", dict(pin=NEXT, accept_older=True))
+        self.assertEqual((response.status_code, response.json), (403, dict(ok=False, error="Incorrect passphrase.")))
+        self.assertEqual(self.path.read_bytes(), older)
+        token = self.call("pin/verify", dict(pin=MASTER, accept_older=True)).json["token"]
         self.assertEqual(self.call("save", OTHER, token).status_code, 200)
         self.assertEqual(self.entries(), [OTHER])
+        self.assertEqual(self.call("pin/verify", dict(pin=MASTER)).status_code, 200)  # the newest now: nothing is asked
+
+    def test_a_passphrase_asked_inside_a_session_does_not_bring_an_older_copy_in(self):
+        tokens = [self.setup_vault()] + [self.call("pin/verify", dict(pin=MASTER)).json["token"] for _ in range(3)]
+        self.call("pin/confirm", dict(pin=MASTER), tokens[3])  # the path is changed from a session that shows it
+        older = self.put_back()
+        config = self.config.read_bytes()
+        requests = [("pin/confirm", dict(pin=MASTER)), ("pin/plan", dict(current=MASTER)),
+                    ("pin/change", dict(current=MASTER, pin=NEXT, vaults=[], suspected=False)),
+                    ("path", dict(path=str(self.second), current=MASTER))]
+        for token, (route, body) in zip(tokens, requests):
+            with self.subTest(route):
+                response = self.call(route, body, token)
+                self.assertEqual((response.status_code, response.json["error"]), (401, "Session locked. Unlock again."))
+                self.assertEqual(self.call("generate", {}, token).status_code, 401)
+        self.assertEqual((self.path.read_bytes(), self.config.read_bytes(), self.second.exists()), (older, config, False))
+
+    def test_what_one_tab_saved_is_not_lost_to_an_older_copy_under_another(self):
+        first = self.setup_vault()
+        second = self.call("pin/verify", dict(pin=MASTER)).json["token"]
+        older = self.path.read_bytes()
+        self.assertEqual(self.call("save", ITEM, first).status_code, 200)
+        self.path.write_bytes(older)
+        # The second tab read exactly this file, and still may not write over what the first one saved.
+        self.assertEqual(self.call("save", OTHER, second).status_code, 401)
+        self.assertEqual(self.path.read_bytes(), older)
+
+    def test_another_file_that_is_an_older_copy_opens_only_when_the_person_takes_it(self):
+        token = self.setup_vault()
+        self.call("pin/confirm", dict(pin=MASTER), token)
+        other = self.home / "detached.vault"
+        other.write_bytes(vaults.fresh([OTHER], NEXT))
+        older = self.put_back(other, NEXT)
+        web.sessions.access(token, store.profile_id()).selected_file = str(other)
+        read = dict(path=str(other), pin=NEXT)
+        response = self.call("file/read", read, token)
+        self.assertEqual((response.status_code, response.json), (409, ASKED))
+        self.assertEqual(self.call("generate", {}, token).status_code, 200)  # the session goes on
+        self.assertEqual(self.call("file/read", dict(read, pin=MASTER, accept_older=True), token).status_code, 403)
+        response = self.call("file/read", dict(read, accept_older=True), token)
+        self.assertEqual((response.status_code, [json.loads(e) for e in response.json["entries"]]), (200, [OTHER]))
+        self.assertEqual(other.read_bytes(), older)
+        self.assertEqual(self.call("file/read", read, token).status_code, 200)  # the newest now: nothing is asked
+
+    def test_a_change_of_passphrase_or_of_path_refuses_an_older_copy_and_says_where_to_look(self):
+        token = self.setup_vault()
+        self.call("pin/confirm", dict(pin=MASTER), token)
+        self.assertEqual(self.call("path", dict(path=str(self.second), current=MASTER), token).status_code, 200)
+        older = self.put_back()  # the first vault, still managed, goes back to an older copy
+        before = self.config.read_bytes(), self.second.read_bytes()
+        change = dict(current=MASTER, pin=NEXT, suspected=False)
+        named = f"{self.path}: {ASKED['error']}"  # a review of several files says which one it is about
+        for route, body, said in (("pin/plan", change, named), ("pin/change", dict(change, vaults=[]), named),
+                                  ("path", dict(path=str(self.path), current=MASTER), ASKED["error"])):
+            with self.subTest(route):
+                response = self.call(route, body, token)
+                self.assertEqual((response.status_code, response.json), (400, dict(ok=False, error=said)))
+        self.assertEqual((self.config.read_bytes(), self.second.read_bytes(), self.path.read_bytes()), (*before, older))
+        self.assertEqual(self.call("generate", {}, token).status_code, 200)  # the session goes on
+        # Open File is where the person looks at the file and decides. After that the change goes through.
+        web.sessions.access(token, store.profile_id()).selected_file = str(self.path)
+        taken = dict(path=str(self.path), pin=MASTER, accept_older=True)
+        self.assertEqual(self.call("file/read", taken, token).status_code, 200)
+        plan = self.call("pin/plan", change, token).json["vaults"]
+        self.assertEqual(self.call("pin/change", dict(change, vaults=plan), token).status_code, 200)
+        self.assertEqual(self.entries(NEXT), [])
+
+    def test_a_copy_of_the_vault_left_registered_does_not_stop_a_change_of_passphrase(self):
+        token = self.setup_vault()
+        self.call("pin/confirm", dict(pin=MASTER), token)
+        moved = self.home / "moved.vault"
+        moved.write_bytes(self.path.read_bytes())  # the vault is moved by copying it: the first file stays registered
+        self.assertEqual(self.call("path", dict(path=str(moved), current=MASTER), token).status_code, 200)
+        self.assertEqual(self.call("save", ITEM, token).status_code, 200)  # the copy goes on, the first file stays behind
+        phrases = [MASTER, NEXT, "walnut harbor violet ladder", "copper island meadow thread"]
+        for current, new in zip(phrases, phrases[1:]):
+            # A new key each time: after the first change the two files no longer share one.
+            change = dict(current=current, pin=new, suspected=True)
+            plan = self.call("pin/plan", change, token)
+            self.assertEqual((plan.status_code, [row["count"] for row in plan.json["vaults"]]), (200, [1, 0]))
+            self.assertEqual(self.call("pin/change", dict(change, vaults=plan.json["vaults"]), token).status_code, 200)
+            token = self.call("pin/verify", dict(pin=new)).json["token"]
+        self.assertEqual((self.entries(new, moved), self.opened(new).entries), ([ITEM], []))
+        with self.assertRaises(vaults.NotNewest):  # opened by itself, the file left behind is still what it is
+            store.open_file(str(self.path), new)
+
+    def test_the_path_moves_to_an_older_copy_of_the_vault_once_the_person_has_looked_at_it(self):
+        token = self.setup_vault()
+        self.call("pin/confirm", dict(pin=MASTER), token)
+        copy = self.home / "copy.vault"
+        copy.write_bytes(self.path.read_bytes())  # save 1 of the vault, under another name
+        self.assertEqual(self.call("save", ITEM, token).status_code, 200)  # the vault itself goes on to save 2
+        move = dict(path=str(copy), current=MASTER)
+        response = self.call("path", move, token)
+        self.assertEqual((response.status_code, response.json), (400, dict(ok=False, error=ASKED["error"])))
+        # Open File is where the person is told and decides. A passphrase asked again afterwards takes
+        # nothing back: the copy stays the newest, and the path moves to it.
+        web.sessions.access(token, store.profile_id()).selected_file = str(copy)
+        read = dict(path=str(copy), pin=MASTER)
+        self.assertEqual(self.call("file/read", read, token).json, ASKED)
+        self.assertEqual(self.call("file/read", dict(read, accept_older=True), token).status_code, 200)
+        self.assertEqual(self.call("pin/confirm", dict(pin=MASTER), token).status_code, 200)
+        response = self.call("path", move, token)
+        self.assertEqual((response.status_code, response.json["path"]), (200, str(copy)))
+        self.assertEqual(self.call("passwords", token=token).json["entries"], [])
+
+    def test_adopting_an_older_copy_is_refused_and_is_not_a_failed_attempt(self):
+        token = self.setup_vault()
+        self.call("pin/confirm", dict(pin=MASTER), token)
+        other = self.home / "adopted.vault"
+        other.write_bytes(vaults.fresh([OTHER], NEXT))
+        older = self.put_back(other, NEXT)
+        for _ in range(sessions.MAX_FAILURES + 1):
+            response = self.call("path", dict(path=str(other), current=MASTER, previous=NEXT), token)
+            self.assertEqual((response.status_code, response.json),
+                             (400, dict(ok=False, error=f"{other}: {ASKED['error']}")))
+        self.assertEqual((other.read_bytes(), Path(self.call("path", token=token).json["path"])), (older, self.path))
+
+    def test_setup_over_an_older_copy_asks_before_it_opens(self):
+        self.path.write_bytes(vaults.fresh([ITEM], MASTER))
+        older = self.put_back()
+        response = self.call("pin/set", dict(pin=MASTER), **{"X-Setup": web.setup_token})
+        self.assertEqual((response.status_code, response.json), (409, ASKED))
+        self.assertTrue(self.call("pin/status").json["has_pin"])
+        self.assertEqual(self.call("pin/verify", dict(pin=MASTER)).status_code, 409)
+        token = self.call("pin/verify", dict(pin=MASTER, accept_older=True)).json["token"]
+        self.call("pin/confirm", dict(pin=MASTER), token)
+        self.assertEqual([json.loads(e) for e in self.call("passwords", token=token).json["entries"]], [ITEM])
+        self.assertEqual(self.path.read_bytes(), older)
 
     def test_a_path_change_needs_the_passphrase_and_moves_the_session(self):
         token = self.setup_vault()

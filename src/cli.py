@@ -8,7 +8,7 @@ from time import monotonic
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src import password_utils as store
+from src import password_utils as store, vaults
 from src.sessions import IDLE
 
 
@@ -17,6 +17,18 @@ def new_passphrase():
     if pin != getpass("Repeat new passphrase: "):
         raise store.VaultError("Passphrases do not match.")
     return pin
+
+
+def open_active(secret):
+    """The key of the active vault. An older copy is opened only after the person was told and says so."""
+    try:
+        return store.unlock(secret)
+    except vaults.NotNewest as older:
+        print(older.why)
+        answer = input('Type "use this copy" to open it anyway, or press Enter to leave it: ')
+        if answer.strip().lower() != "use this copy":
+            raise store.VaultError("Not opened.") from None
+        return store.unlock(secret, accept_older=True)
 
 
 def upgrade(secret):
@@ -28,7 +40,7 @@ def upgrade(secret):
         return None
     new = new_passphrase()
     store.change_pin(secret, new, expected=plan)
-    return store.unlock(new)
+    return open_active(new)
 
 
 def unlock():
@@ -36,14 +48,14 @@ def unlock():
     if not store.has_pin():
         secret = new_passphrase()
         store.set_pin(secret)
-        return upgrade(secret) if store.requires_upgrade(secret) else store.unlock(secret)
+        return upgrade(secret) if store.requires_upgrade(secret) else open_active(secret)
     for attempt in range(3):
         secret = getpass("Master passphrase or previous PIN: ")
         if store.requires_upgrade(secret):
             if store.verify_pin(secret):
                 return upgrade(secret)
         else:
-            held = store.unlock(secret)
+            held = open_active(secret)
             if held is not None:
                 return held
         print("Incorrect passphrase.")
@@ -54,7 +66,7 @@ def change_path(path):
     secret = getpass("Master passphrase: ")
     with store.transaction():
         print("Save path:", store.set_password_file_path(path, pin=secret))
-        return store.unlock(secret)
+        return open_active(secret)
 
 
 def run():
