@@ -66,15 +66,28 @@ class Record(unittest.TestCase):
                 with self.assertRaises(seen.Unreadable) as unreadable:
                     self.memory.newest(FIRST.vault_id)
                 self.assertIsInstance(unreadable.exception, VaultError)
-                self.memory.record(SECOND)
+                with self.assertRaises(seen.Unreadable):  # it is not written over unless it is told to begin again
+                    self.memory.record(SECOND)
+                self.assertEqual(self.memory.path.read_bytes(), other)
+                self.memory.record(SECOND, anew=True)
                 self.assertEqual((self.memory.newest(FIRST.vault_id), self.memory.newest(SECOND.vault_id)), (None, SECOND))
 
-    def test_a_record_the_system_does_not_hand_over_cannot_be_read(self):
+    def test_a_record_the_system_does_not_hand_over_cannot_be_read_and_loses_nothing(self):
         self.memory.record(FIRST)
         with patch.object(vault, "contents", side_effect=PermissionError("denied")):
             with self.assertRaises(seen.Unreadable):
                 self.memory.newest(FIRST.vault_id)
-        self.assertEqual(self.memory.newest(FIRST.vault_id), FIRST)
+            with self.assertRaises(seen.Unreadable):  # withheld for a moment: what it holds of other vaults stays
+                self.memory.record(SECOND)
+        self.assertEqual((self.memory.newest(FIRST.vault_id), self.memory.newest(SECOND.vault_id)), (FIRST, None))
+
+    def test_a_record_that_cannot_be_written_says_so_and_stays_as_it_was(self):
+        self.memory.record(FIRST)
+        kept = self.memory.path.read_bytes()
+        for error in (OSError("no space left"), VaultError("Could not verify the written file.")):
+            with patch.object(vault, "atomic_write", side_effect=error), self.assertRaises(type(error)):
+                self.memory.record(SECOND)
+            self.assertEqual(self.memory.path.read_bytes(), kept)
 
     def test_a_folder_or_a_link_in_its_place_cannot_be_read(self):
         self.memory.path.mkdir()

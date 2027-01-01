@@ -6,8 +6,8 @@ epoch and the revision of the newest file that was opened or written on this com
 stands beside the settings, and is read and written under their lock.
 
 It is the memory of one computer and no more. Another computer has its own. Whoever can write both
-a vault and this record can put both back together. And a record that is gone starts again with
-the first file it is shown.
+a vault and this record can put both back together. A record that is gone starts again with the
+first file it is shown, and one that cannot be read starts again only when it is told to.
 """
 from dataclasses import asdict, dataclass
 import json
@@ -65,14 +65,18 @@ class Memory:
         """The mark of the newest file accepted for this vault, or None when none was."""
         return self._marks().get(vault_id)
 
-    def record(self, header):
+    def record(self, header, *, anew=False):
         """Take the file with this header for the newest of its vault, whatever the record said before.
 
-        A record that cannot be read is begun again with this one vault.
+        A record that cannot be read raises `Unreadable` and is left as it is: writing it again would
+        drop what it holds of every other vault. With `anew` it is begun again with this one vault.
+        That is for the person's yes to a file the record could not speak for, and for nothing else.
         """
         try:
             marks = self._marks()
         except Unreadable:
+            if not anew:
+                raise
             marks = {}
         mark = Mark.of(header)
         if marks.get(mark.vault_id) != mark:
