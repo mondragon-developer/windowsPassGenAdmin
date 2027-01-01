@@ -265,6 +265,33 @@ class Storage(Profile):
         store.set_password_file_path(str(newer), pin=MASTER)
         self.assertEqual(self.entries(path=newer), [ITEM])
 
+    def test_a_change_whose_settings_cannot_be_written_has_moved_the_record_all_the_same(self):
+        # Three registered files: the first, its copy that went on, and a third vault that is the active one.
+        store.set_pin(MASTER)
+        self.assertIsNotNone(store.unlock(MASTER))
+        moved = self.home / "moved.vault"
+        moved.write_bytes(self.path.read_bytes())
+        store.set_password_file_path(str(moved), pin=MASTER)
+        store.save_password(**ITEM, file_path=str(moved), held=store.unlock(MASTER))
+        store.set_password_file_path(str(self.second), pin=MASTER)
+        self.assertIsNotNone(store.unlock(MASTER))
+        write, calls = store._write_env_file, []
+
+        def second_fails(values):
+            calls.append(values)
+            if len(calls) == 2:  # the first call keeps the journal, the second comes after every vault is written
+                raise OSError("no space left")
+            write(values)
+
+        with patch.object(store, "_write_env_file", side_effect=second_fails), self.assertRaises(OSError):
+            store.change_pin(MASTER, NEXT, rotate=True)
+        # The next call finishes the change from its journal. The record had followed the files already.
+        self.assertIsNotNone(store.unlock(NEXT))
+        self.assert_current(self.second, moved, self.path)
+        with self.assertRaises(vaults.NotNewest):
+            store.open_file(str(self.path), NEXT)
+        self.assertEqual(self.entries(NEXT, moved), [ITEM])
+
     def test_what_the_record_cannot_tell(self):
         store.set_pin(MASTER)
         self.assertIsNotNone(store.unlock(MASTER))
@@ -284,6 +311,18 @@ class Storage(Profile):
         store.save_password("here.invalid", "demo", "sample", str(self.path), store.unlock(MASTER))
         self.path.write_bytes(vault4.codec.save(copy, [vault4.new_entry("elsewhere.invalid", "demo", "sample")]))
         self.assertEqual([entry["site"] for entry in self.entries()], ["elsewhere.invalid"])
+        # So does a copy that got a new key on another computer, whatever its number: the record counts how
+        # often the key was replaced, and does not know where that happened.
+        older = self.opened()
+        for site in ("one.invalid", "two.invalid"):
+            store.save_password(site, "demo", "sample", str(self.path), store.unlock(MASTER))
+        here = self.path.read_bytes()  # save 4 under the first key, the newest file there is
+        self.path.write_bytes(vault4.codec.rotate(older, MASTER))  # the second key, save 1, made from save 2
+        self.assertEqual([entry["site"] for entry in self.entries()], ["elsewhere.invalid"])
+        self.path.write_bytes(here)  # and from then on the complete file is the one from before that key
+        with self.assertRaises(vaults.NotNewest) as refused:
+            store.unlock(MASTER)
+        self.assertIn("comes from before the key of the vault was last replaced", refused.exception.why)
 
     def test_the_console_asks_before_it_opens_an_older_copy(self):
         store.set_pin(MASTER)
@@ -299,6 +338,33 @@ class Storage(Profile):
             self.assertEqual(cli.main(), 0)
         self.assertEqual(self.path.read_bytes(), older)
         self.assertIsNotNone(store.unlock(MASTER))  # it is the newest now
+
+    def test_the_console_asks_again_when_the_file_has_another_reason_by_then(self):
+        store.set_pin(MASTER)
+        held = store.unlock(MASTER)
+        saves = [self.path.read_bytes()]
+        for site in ("one.invalid", "two.invalid"):
+            store.save_password(site, "demo", "sample", str(self.path), held)
+            saves.append(self.path.read_bytes())
+        self.path.write_bytes(saves[1])  # save 2 is put back, and this computer has opened save 3
+        asked = []
+
+        def answer(question):
+            asked.append(question)
+            if len(asked) == 1:
+                self.path.write_bytes(saves[0])  # while the question stands, save 1 takes its place
+            return "use this copy" if len(asked) < 3 else "4"
+
+        with patch.object(cli, "getpass", return_value=MASTER), patch("builtins.input", side_effect=answer), \
+                patch("builtins.print") as printed:
+            self.assertEqual(cli.main(), 0)
+        def behind(save):
+            return (f"This file is save {save} of the vault. The last one this computer opened was save 3. "
+                    f"Anything saved after save {save} is not in this file.")
+
+        said = [str(call.args[0]) for call in printed.call_args_list]
+        self.assertEqual([line for line in said if line.startswith("This file is save")], [behind(2), behind(1)])
+        self.assertEqual((len(asked), self.path.read_bytes(), self.entries()), (3, saves[0], []))
 
     def test_cli_expired_prompt(self):
         store.set_pin(MASTER)

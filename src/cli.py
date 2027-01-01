@@ -20,15 +20,21 @@ def new_passphrase():
 
 
 def open_active(secret):
-    """The key of the active vault. An older copy is opened only after the person was told and says so."""
-    try:
-        return store.unlock(secret)
-    except vaults.NotNewest as older:
-        print(older.why)
-        answer = input('Type "use this copy" to open it anyway, or press Enter to leave it: ')
-        if answer.strip().lower() != "use this copy":
-            raise store.VaultError("Not opened.") from None
-        return store.unlock(secret, accept_older=older.why)
+    """The key of the active vault. An older copy is opened only after the person was told and says so.
+
+    The yes is for the reason that was printed. If the file has another by then, that one is printed
+    and the question is asked again.
+    """
+    yes = None
+    while True:
+        try:
+            return store.unlock(secret, accept_older=yes)
+        except vaults.NotNewest as older:
+            print(older.why)
+            answer = input('Type "use this copy" to open it anyway, or press Enter to leave it: ')
+            if answer.strip().lower() != "use this copy":
+                raise store.VaultError("Not opened.") from None
+            yes = older.why
 
 
 def upgrade(secret):

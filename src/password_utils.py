@@ -165,9 +165,12 @@ def _managed(values):
     return paths
 
 
-def _finish_rotation(values, records):
+def _finish_rotation(values, records, written=None):
     directory = ENV_FILE_PATH.parent
     rotation.apply(directory, records)
+    if written:
+        # Every vault is in place. The record follows now, whatever becomes of the settings below.
+        written()
     _make_official(values)
     _write_env_file(values)
     rotation.cleanup(directory, records)
@@ -457,8 +460,7 @@ def change_pin(current, new, *, expected=None, rotate=False):
                 if ENV_FILE_PATH.read_bytes() == original_config:
                     rotation.cleanup(ENV_FILE_PATH.parent, records)
                 raise
-            _finish_rotation(values, records)
-            review.written()
+            _finish_rotation(values, records, review.written)
             return
         if rotation.digest(vault.contents(path)) != old_digest:
             raise VaultError("Vault changed. Review it again.")
@@ -466,10 +468,10 @@ def change_pin(current, new, *, expected=None, rotate=False):
             values.update(OLD_DIGEST=old_digest, NEW_DIGEST=rotation.digest(encoded))
             _write_env_file(values)
         vault.atomic_write(path, encoded)
+        review.written()  # the vault is in place: the record follows, whatever becomes of the settings below
         if upgrade:
             _make_official(values)
             _write_env_file(values)
-        review.written()
 
 
 def _require_key(held):
