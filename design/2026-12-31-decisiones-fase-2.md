@@ -87,20 +87,20 @@ regla que salió de ahí, y que queda para las fases siguientes:
 
 ### En GitHub, dentro de la solicitud de fusión 1
 
-`Checks` corrió 13 veces durante la fase, hasta el commit `b3324db`, todas en
-verde. Los commits que siguen, con unas frases corregidas y con estos
-documentos, disparan más pasadas, y su resultado queda en la solicitud de
-fusión. Las pasadas que mostraron algo por primera vez:
+`Checks` corrió 15 veces durante la fase, todas en verde. Las pasadas que
+mostraron algo por primera vez están en la tabla. Los identificadores son los
+que tienen los commits hoy. Las pasadas corrieron sobre los commits de antes de
+la segunda reescritura (sección 4), que guardan los mismos archivos.
 
 | Commit | Qué se vio por primera vez |
 |---|---|
-| `2017c05` | `Checks` en una solicitud de fusión: 141 pruebas en Linux; 137 y las dos líneas PASS en Windows y en macOS |
-| `fbd1d83` | El analizador oficial descargado y comprobado contra su huella |
-| `671cc0f` | El script del análisis: las llaves plantadas, todas reportadas |
-| `633d4d6` | Las llaves plantadas en archivos que git tenía orden de ocultar |
-| `c5841b8` | Las cinco comprobaciones juntas |
-| `4f73af6` | El script de la auditoría: las 53 dependencias, una por una |
-| `b3324db` | La pasada sobre lo que dicen los commits y las etiquetas, con el analizador oficial; 178 pruebas en Linux |
+| `112734f` | `Checks` en una solicitud de fusión: 141 pruebas en Linux; 137 y las dos líneas PASS en Windows y en macOS |
+| `9a8dc0d` | El analizador oficial descargado y comprobado contra su huella |
+| `659fa1b` | El script del análisis: las llaves plantadas, todas reportadas |
+| `0de7f31` | Las llaves plantadas en archivos que git tenía orden de ocultar |
+| `ab07182` | Las cinco comprobaciones juntas |
+| `e869b22` | El script de la auditoría: las 53 dependencias, una por una |
+| `791e64b` | La pasada sobre lo que dicen los commits y las etiquetas, con el analizador oficial; 178 pruebas en Linux |
 
 Una pasada completa tarda entre cuatro y cinco minutos y medio.
 
@@ -203,7 +203,8 @@ de ser cierto durante la fase y la reemplazó R10.
 - **La línea sobre versiones con soporte** dice lo que es cierto de un proyecto
   de este tamaño: los arreglos se hacen en `master` y salen con la versión
   siguiente. Es una política escrita en nombre del dueño, y la revisión final
-  pidió que el dueño la confirme (sección 5).
+  pidió que el dueño la confirme. La confirmó el 1 de enero de 2027
+  (sección 5).
 
 ### La revisión final de toda la fase
 
@@ -348,12 +349,57 @@ Equivalencia de los commits de `master`:
 | `4256fa6` | `2113b5a` | 2026-12-25 | Cliente de firma fijado |
 | `0b70987` | `d9db09c` | 2026-12-25 | Firma temporal de prueba |
 
-Qué falta, y solo puede hacerlo el dueño: cuatro ramas de prueba y las cuatro
+### Una segunda reescritura: quién figura en los commits de la rama de trabajo
+
+El dueño lo pidió el 1 de enero de 2027. Los 81 commits de la rama de trabajo
+llevaban, como autor y como quien los registró, el nombre que pone el entorno
+donde se hizo el trabajo. Ahora llevan el nombre y la dirección anónima del
+dueño, como los commits de `master`.
+
+- Cada commit guarda exactamente los mismos archivos, el mismo mensaje y las
+  mismas dos fechas. Se comprobó uno por uno, y después otra vez por otro
+  camino.
+- Los commits ya no van firmados. La firma que llevaban era del entorno de
+  trabajo. Bajo el nombre del dueño, GitHub la habría mostrado como «no
+  verificada». Los commits de `master` tampoco van firmados.
+- Todos los identificadores de la rama cambiaron. Los que cita este documento
+  son los nuevos.
+- Antes de reescribir se guardó una copia completa, que no está en el
+  repositorio.
+- GitHub conserva un tiempo los commits anteriores. Se llega a ellos con su
+  identificador exacto, y desde la página de la solicitud de fusión, que anota
+  cada envío forzado.
+
+Desde ese día, los commits nuevos de este trabajo se hacen también a nombre del
+dueño y sin firma.
+
+### Lo que falta
+
+Solo puede hacerlo el dueño: cuatro ramas de prueba y las cuatro
 etiquetas de versión siguen apuntando a la historia anterior. El acceso con que
 se hizo este trabajo puede enviar commits a ramas, pero no puede borrar ramas
 ni mover etiquetas. Los pasos están en el documento de ajustes del dueño.
 
 ## 5. Decisiones que le tocan al dueño
+
+### Lo que el dueño respondió el 1 de enero de 2027
+
+A las preguntas del cierre de la fase, el dueño respondió que sí a todo:
+
+1. **Corregir en la aplicación el hueco de la copia vieja,** con un plan corto
+   propio, antes de publicar una versión. Su diseño se le presenta aparte.
+2. **El repositorio será privado,** como había pedido el 31 de diciembre, y el
+   trabajo de macOS sale de las solicitudes de fusión. Ese cambio va al final
+   del mismo plan, para que el arreglo de la aplicación se pruebe antes en
+   macOS. Pasarlo a privado sigue siendo un paso que solo el dueño puede dar.
+3. **La frase de `SECURITY.md` sobre las versiones que reciben arreglos** queda
+   confirmada como está.
+4. **Los commits de la rama de trabajo figuran a su nombre** (sección 4).
+5. **Guardar automáticamente las contraseñas que se usan en los dispositivos**
+   tendrá su propia conversación de diseño.
+
+Lo que sigue en esta sección es el detalle de cada una, como estaba antes de
+esas respuestas.
 
 ### Un hallazgo sobre la aplicación, de la fase 1B
 
