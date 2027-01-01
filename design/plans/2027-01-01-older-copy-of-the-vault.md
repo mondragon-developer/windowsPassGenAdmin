@@ -2484,7 +2484,7 @@ with
 
 ```text
 | Someone alters the vault file | A change to the header or to the entries is detected when the vault is opened, and nothing is shown. |
-| An older copy of the vault takes the place of the current one: a backup tool restores it, a synced folder brings it back, or someone replaces the file | Beside its settings the computer keeps a record of the newest file of each vault that it has opened or written. A file older than that is not opened with the passphrase alone: the app says why and asks, and a session that is open locks without reading or writing it. A change of passphrase that finds another registered file to be an older copy stops and names that file, unless the newest file of the same vault is registered too. The next section says what this does not cover. |
+| An older copy of the vault takes the place of the current one: a backup tool restores it, a synced folder brings it back, or someone replaces the file | Beside its settings the computer keeps a record of the newest file of each vault that it has opened or written. The record holds identifiers and counts from the file's header: no key, and nothing of what the vault holds. A file older than that is not opened with the passphrase alone: the app says why and asks, and a session that is open locks without reading or writing it. A change of passphrase that finds another registered file to be an older copy stops and names that file, unless the newest file of the same vault is registered too. The next section says what this does not cover. |
 ```
 
 Replace
@@ -2515,9 +2515,9 @@ with
   abrir con la frase se acepta, como hoy.
   *Cambio del 1 de enero de 2027, por decisión del dueño:* la parte local de esa
   memoria se adelantó. Cada computadora anota ya, junto a su configuración,
-  cuál es el archivo más nuevo que abrió o escribió de cada bóveda: su llave y
-  su número de guardado, no el archivo. Y no abre uno más viejo sin explicar
-  por qué y preguntar. La sincronización lo ampliará con lo
+  cuál es el archivo más nuevo que abrió o escribió de cada bóveda: el
+  identificador de su llave y su número de guardado. No anota la llave ni el
+  archivo. Y no abre uno más viejo sin explicar por qué y preguntar. La sincronización lo ampliará con lo
   que diga el servidor. El detalle está en
   `design/2027-01-01-copia-mas-vieja-de-la-boveda.md`.
 ```
@@ -2532,6 +2532,19 @@ Expected: 216 tests, OK.
 ```bash
 git add README.md SECURITY.md design/2026-12-30-sincronizacion-y-acceso-de-emergencia.md
 git commit -m "Say what the record of the newest file does, and what it cannot tell" -m "The README and the security policy said that every unlock takes the file as it is. They now say what the app does with an older copy, and the five cases the record does not cover. The design, which left this memory for synchronisation, notes that its local part was brought forward."
+```
+
+**Amended after its first commit.** The first commit of the task, `0bd343e`, has the texts as they stood then. Its implementer noted that the Spanish sentence said the computer notes "su llave", which means which key and can be read as the key itself. Nothing of the kind is kept: the record holds identifiers and counts. `SECURITY.md` and the design are given above as they stand after the change: the policy's row now says what the record holds, and the Spanish sentence says "el identificador de su llave". `tests/test_seen.py`, `test_what_is_recorded_is_told_back_and_kept_in_a_private_file`, holds it: the file is compared whole with the identifiers and the two counts.
+
+The change is the second commit of the task:
+
+- [ ] **Step 6: Say that the record holds no key**
+
+Put `SECURITY.md` and `design/2026-12-30-sincronizacion-y-acceso-de-emergencia.md` in place as Steps 2 and 3 give them, check the two sentences against `src/seen.py`, and run the guard: `python -m unittest discover -s tests -p "test_workflows.py"`, 5 tests, OK.
+
+```bash
+git add SECURITY.md design/2026-12-30-sincronizacion-y-acceso-de-emergencia.md
+git commit -m "Say that the record holds identifiers and counts, and no key" -m "The Spanish note in the design said the computer notes the key of the newest file, which can be read as the key itself. The record holds the identifier of the key, the count of its replacements and the number of the save. The security policy says so too."
 ```
 
 ---
