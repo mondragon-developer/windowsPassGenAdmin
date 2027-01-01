@@ -2426,14 +2426,18 @@ git commit -m "Say the right words after a no at first set-up, and give the fiel
 
 Every sentence here has to be true of the application at this commit. Before committing, check each one against the code and against a test, and write down where it is confirmed. If one is not true, or cannot be confirmed, stop and report it: the text is the plan author's to correct.
 
+**Amended before its commit.** The implementer did that check on the texts as this plan first gave them, and stopped without committing. Two sentences were only partly true: the policy said a change of passphrase "stops and names the file", which is not what happens when the vault in use is the older copy (the session locks); and it said a file from another computer passes "when its save number is not lower", which leaves out the key (a copy that got a new key elsewhere passes as the newer one). Three smaller points came with them: the one thing that does need the record written, a Spanish sentence that could be read as keeping a copy of the file, and "the program stops", which left out a write that fails. The texts below are the corrected ones.
+
 | Sentence | Where it is held |
 |---|---|
 | An older copy is not opened with the passphrase alone; unlocking and Open File say why and ask | `tests/test_security.py`: `test_an_older_copy_put_back_locks_the_session_and_opens_only_when_the_person_takes_it`, `test_another_file_that_is_an_older_copy_opens_only_when_the_person_takes_it` |
-| A session that is open locks without reading or writing it | the same first test; `test_what_one_tab_saved_is_not_lost_to_an_older_copy_under_another` |
-| A change of passphrase or of path refuses it; where several files were looked at, the refusal says which one | `test_a_change_of_passphrase_or_of_path_refuses_an_older_copy_and_says_where_to_look` (the change of passphrase names the file, the change of path to a file that is there does not need to), `test_adopting_an_older_copy_is_refused_and_is_not_a_failed_attempt` |
+| A session that is open locks without reading or writing it. That is also what a change of passphrase meets when the vault in use is the older copy | the same first test; `test_what_one_tab_saved_is_not_lost_to_an_older_copy_under_another`; `test_a_passphrase_asked_inside_a_session_does_not_bring_an_older_copy_in` |
+| A change of passphrase that finds another registered file to be an older copy stops and names that file. A change of passphrase or of path refuses an older copy; where several files were looked at, the refusal says which one | `test_a_change_of_passphrase_or_of_path_refuses_an_older_copy_and_says_where_to_look` (the change of passphrase names the file, the change of path to a file that is there does not need to), `test_adopting_an_older_copy_is_refused_and_is_not_a_failed_attempt` |
 | One older copy does not stop a change of passphrase: a file left registered after its vault was moved by copying, when the newest file of that vault is registered too | `test_a_copy_of_the_vault_left_registered_does_not_stop_a_change_of_passphrase`; in `tests/test_vaults.py`, `test_an_older_copy_passes_a_review_only_beside_the_newest_file_of_its_vault` |
-| If the record cannot be written, the app goes on working and the record stays behind until it can | `tests/test_vaults.py`: `test_the_record_follows_the_file_and_never_runs_ahead` |
-| Whoever can write both the vault and the record can put both back; a computer without the record takes the first file; a file written elsewhere from an older copy passes when its number is not lower | `test_what_the_record_cannot_tell` |
+| If the record cannot be written, the app goes on working and the record stays behind until it can. Taking an older copy is the one thing that needs it written | `tests/test_vaults.py`: `test_the_record_follows_the_file_and_never_runs_ahead`, `test_an_older_copy_is_not_handed_out_when_taking_it_cannot_be_recorded` |
+| Whoever can write both the vault and the record can put both back; a computer without the record takes the first file; a file changed elsewhere from an older copy passes with the same key and a save number that is not lower | `test_what_the_record_cannot_tell` |
+| A file changed elsewhere from an older copy also passes when its key was replaced more often than this computer knows of | `src/vault4/layout.py`, `not_older`: with another key, a higher epoch passes. The first implementer of this task ran it: a record at epoch 1, save 6, and a file at epoch 2, save 1, which opened with no question. No test of the profile pins this half yet |
+| A change of passphrase that is cut short after its files are written leaves the record behind | `src/password_utils.py`, `change_pin`: `review.written()` comes after the last write |
 | After **Use this copy anyway** that copy is the newest | the first test above, its last line |
 | In the console, type `use this copy` | `test_the_console_asks_before_it_opens_an_older_copy` |
 
@@ -2463,7 +2467,7 @@ The app does not yet remember the newest file it has seen: an older valid copy p
 with
 
 ```text
-Beside its settings, in `seen.json`, the app keeps a record of the newest file of each vault that this computer has opened or written. An older copy put in its place is not opened with the passphrase alone: unlocking and **Open File** say why and ask, a session that is open locks without reading or writing it, and a change of passphrase or of path refuses it. Where several files were looked at, the refusal says which one. One older copy does not stop a change of passphrase: a file left registered after its vault was moved by copying, when the newest file of that vault is registered too. The record belongs to this computer. Someone who can replace both it and the vault can put both back, a computer without the record takes the first file it is shown, and a file written on another computer from an older copy passes when its number is not lower. If the record cannot be written, the app goes on working and the record stays behind until it can.
+Beside its settings, in `seen.json`, the app keeps a record of the newest file of each vault that this computer has opened or written. An older copy put in its place is not opened with the passphrase alone: unlocking and **Open File** say why and ask, a session that is open locks without reading or writing it, and a change of passphrase or of path refuses it. Where several files were looked at, the refusal says which one. One older copy does not stop a change of passphrase: a file left registered after its vault was moved by copying, when the newest file of that vault is registered too. The record belongs to this computer. Someone who can replace both it and the vault can put both back, a computer without the record takes the first file it is shown, and a file changed on another computer from an older copy passes when its key was replaced more often than this computer knows of, or when it has the same key and a save number that is not lower. If the record cannot be written, the app goes on working and the record stays behind until it can. One thing needs the record written: taking an older copy with **Use this copy anyway**.
 ```
 
 - [ ] **Step 2: The security policy**
@@ -2480,7 +2484,7 @@ with
 
 ```text
 | Someone alters the vault file | A change to the header or to the entries is detected when the vault is opened, and nothing is shown. |
-| An older copy of the vault takes the place of the current one: a backup tool restores it, a synced folder brings it back, or someone replaces the file | Beside its settings the computer keeps a record of the newest file of each vault that it has opened or written. A file older than that is not opened with the passphrase alone: the app says why and asks, a session that is open locks without reading or writing it, and a change of passphrase stops and names the file, unless the newest file of the same vault is registered too. The next section says what this does not cover. |
+| An older copy of the vault takes the place of the current one: a backup tool restores it, a synced folder brings it back, or someone replaces the file | Beside its settings the computer keeps a record of the newest file of each vault that it has opened or written. A file older than that is not opened with the passphrase alone: the app says why and asks, and a session that is open locks without reading or writing it. A change of passphrase that finds another registered file to be an older copy stops and names that file, unless the newest file of the same vault is registered too. The next section says what this does not cover. |
 ```
 
 Replace
@@ -2492,7 +2496,7 @@ Replace
 with
 
 ```text
-- An older copy of the vault, in five cases. The record of the newest file is kept on this computer, beside the settings: whoever can write both the vault and that record can put both back together, and nothing will tell. A computer that has never opened the vault, or whose record was deleted, takes the first file it is shown. A file written on another computer from an older copy passes when its save number is not lower than the one recorded here: the record compares numbers, and does not know which file each one came from. When the record cannot be written, or the program stops between the files of a change of passphrase and the record, the record stays behind the files until they are opened again: in between, it tells less. And once you choose **Use this copy anyway**, that copy is the newest for this computer.
+- An older copy of the vault, in five cases. The record of the newest file is kept on this computer, beside the settings: whoever can write both the vault and that record can put both back together, and nothing will tell. A computer that has never opened the vault, or whose record was deleted, takes the first file it is shown. A file that was changed on another computer, starting from an older copy, passes here in two cases: its key was replaced more often than this computer knows of, or it has the same key and a save number that is not lower than the one recorded. The record compares counts, and does not know which file a count came from. When the record cannot be written, or a change of passphrase is cut short after its files are written and before the record has followed, the record stays behind the files until they are opened again: in between, it tells less. And once you choose **Use this copy anyway**, that copy is the newest for this computer.
 ```
 
 - [ ] **Step 3: The design**
@@ -2510,9 +2514,10 @@ with
 ```text
   abrir con la frase se acepta, como hoy.
   *Cambio del 1 de enero de 2027, por decisión del dueño:* la parte local de esa
-  memoria se adelantó. Cada computadora guarda ya, junto a su configuración,
-  el archivo más nuevo que abrió o escribió de cada bóveda, y no abre uno más
-  viejo sin explicar por qué y preguntar. La sincronización lo ampliará con lo
+  memoria se adelantó. Cada computadora anota ya, junto a su configuración,
+  cuál es el archivo más nuevo que abrió o escribió de cada bóveda: su llave y
+  su número de guardado, no el archivo. Y no abre uno más viejo sin explicar
+  por qué y preguntar. La sincronización lo ampliará con lo
   que diga el servidor. El detalle está en
   `design/2027-01-01-copia-mas-vieja-de-la-boveda.md`.
 ```
