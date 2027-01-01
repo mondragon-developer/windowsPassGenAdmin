@@ -223,3 +223,37 @@ Un límite más:
   frase y mover la memoria, la memoria se queda atrás hasta que esos archivos
   se vuelvan a abrir. En ese hueco, una copia que el cambio dejó pasar puede
   pasar por la más nueva.
+
+## Precisiones hechas al escribir y revisar los documentos
+
+La revisión de los textos del README y de la política de seguridad encontró
+frases de este diseño que decían más de lo que la aplicación hace. Quedan
+precisadas aquí. Lo que sigue corrige, donde difiere, lo escrito más arriba.
+
+- **El aviso llega después de que la frase abre el archivo.** Una copia de
+  antes de un cambio de frase solo abre con la frase que tenía entonces. Con la
+  frase actual la aplicación responde «frase incorrecta», cuenta un intento
+  fallido y no dice nada de copias viejas. Es un caso probable: un programa de
+  respaldo devuelve el archivo de la semana pasada después de que la frase
+  cambió. Al escribir la frase de entonces, la aplicación sí avisa y pregunta.
+- **Qué se compara.** No es solo el número de guardado. Con la misma llave,
+  pasa el archivo cuyo número de guardado no es menor. Con otra llave, pasa el
+  que cuenta más cambios de llave. Por eso una copia vieja a la que otra
+  computadora le dio una llave nueva pasa aquí como la más nueva.
+- **Restaurar la carpeta entera restaura también la memoria.** La memoria está
+  en la carpeta de la configuración, que por defecto es también la de la
+  bóveda. Un respaldo o una carpeta sincronizada que devuelve la carpeta
+  completa devuelve las dos cosas a la vez, y entonces no hay nada que
+  comparar. El aviso cubre el caso en que vuelve solo el archivo de la bóveda,
+  o en que la bóveda está en otra carpeta.
+- **La memoria no guarda ninguna llave.** Guarda, por cada bóveda, su
+  identificador, el identificador de su llave, cuántas veces se cambió esa
+  llave y el número de guardado.
+- **Cuando la memoria no se puede leer,** la pregunta aparece con todos los
+  archivos, también con uno que está al día. El título del cuadro dice por eso
+  «This file may be an older copy». Si no hay motivo para pensar que el archivo
+  fue reemplazado, la respuesta es «Use this copy anyway», y la memoria empieza
+  de nuevo con esa bóveda.
+- **«Abrió o escribió» es «abrió o guardó».** Una actualización desde un
+  formato anterior convierte todas las bóvedas registradas y no anota ninguna:
+  cada una se anota cuando se abre.
