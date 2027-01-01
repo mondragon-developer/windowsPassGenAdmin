@@ -190,9 +190,9 @@ la llave que cifra los datos de las llaves que la abren.
   abrir con la frase se acepta, como hoy.
   *Cambio del 1 de enero de 2027, por decisión del dueño:* la parte local de esa
   memoria se adelantó. Cada computadora anota ya, junto a su configuración,
-  cuál es el archivo más nuevo que abrió o escribió de cada bóveda: su llave y
-  su número de guardado, no el archivo. Y no abre uno más viejo sin explicar
-  por qué y preguntar. La sincronización lo ampliará con lo
+  cuál es el archivo más nuevo que abrió o escribió de cada bóveda: el
+  identificador de su llave y su número de guardado. No anota la llave ni el
+  archivo. Y no abre uno más viejo sin explicar por qué y preguntar. La sincronización lo ampliará con lo
   que diga el servidor. El detalle está en
   `design/2027-01-01-copia-mas-vieja-de-la-boveda.md`.
 - **Migración:** `VAULT3` se convierte a `VAULT4` con el mecanismo de
