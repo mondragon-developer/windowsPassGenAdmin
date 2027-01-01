@@ -21,7 +21,7 @@
 | Where the settings live | `ENV_FILE_PATH.parent`, under the lock of `password_utils.transaction()`. The tests replace `ENV_FILE_PATH` with one in a temporary folder |
 | The suite | 178 tests from the repository root; 137 in the copy that `tests/run_native.py` makes |
 | Two files of one vault | **Change Path** to a copy of the vault registers both files, and nothing in the app takes a file off that list. After it the copy goes on and the first file stays behind: an older copy that is registered, by the app's own doing |
-| A full prototype | Built and run before this plan was written, so that every file below has been run: the suite at 208 tests, the packaged application on Linux with the browser check, and 51 ways of weakening the new code, each caught by a test |
+| A full prototype | Built and run before this plan was written, so that every file below has been run: the suite at 209 tests, the packaged application on Linux with the browser check, and 55 ways of weakening the new code, each caught by a test |
 
 ## Global Constraints
 
@@ -86,7 +86,7 @@ How the files are given: a new file, or one rewritten in many places, is given w
 - Modify: `tests/run_native.py`, `.gitignore`
 
 **Interfaces:**
-- Produces: `seen.NAME = "seen.json"`; `seen.Unreadable(VaultError)`; `seen.Mark(vault_id, key_id, epoch, revision)`, frozen, with `Mark.of(header)`; `seen.Memory(path)` with `newest(vault_id) -> Mark | None`, which raises `Unreadable` when the file is there and is not the record, or the system does not hand it over, and `record(header) -> None`, which takes what it is told, writes only a change, and raises what the write raises. A `Mark` has the four attributes that `layout.not_older` reads, so it can stand where that function takes a trusted header.
+- Produces: `seen.NAME = "seen.json"`; `seen.Unreadable(VaultError)`; `seen.Mark(vault_id, key_id, epoch, revision)`, frozen, with `Mark.of(header)`; `seen.Memory(path)` with `newest(vault_id) -> Mark | None`, which raises `Unreadable` when the file is there and is not the record, or the system does not hand it over, and `record(header, *, anew=False) -> None`, which takes what it is told, writes only a change, and raises what the write raises. A record that cannot be read is left as it is and `record` raises `Unreadable`; with `anew=True` it is begun again with that one vault. A `Mark` has the four attributes that `layout.not_older` reads, so it can stand where that function takes a trusted header.
 
 The record decides nothing. Whether a file may stand is decided in `src/vaults.py` (Task 2), before the record is told.
 
@@ -163,15 +163,28 @@ class Record(unittest.TestCase):
                 with self.assertRaises(seen.Unreadable) as unreadable:
                     self.memory.newest(FIRST.vault_id)
                 self.assertIsInstance(unreadable.exception, VaultError)
-                self.memory.record(SECOND)
+                with self.assertRaises(seen.Unreadable):  # it is not written over unless it is told to begin again
+                    self.memory.record(SECOND)
+                self.assertEqual(self.memory.path.read_bytes(), other)
+                self.memory.record(SECOND, anew=True)
                 self.assertEqual((self.memory.newest(FIRST.vault_id), self.memory.newest(SECOND.vault_id)), (None, SECOND))
 
-    def test_a_record_the_system_does_not_hand_over_cannot_be_read(self):
+    def test_a_record_the_system_does_not_hand_over_cannot_be_read_and_loses_nothing(self):
         self.memory.record(FIRST)
         with patch.object(vault, "contents", side_effect=PermissionError("denied")):
             with self.assertRaises(seen.Unreadable):
                 self.memory.newest(FIRST.vault_id)
-        self.assertEqual(self.memory.newest(FIRST.vault_id), FIRST)
+            with self.assertRaises(seen.Unreadable):  # withheld for a moment: what it holds of other vaults stays
+                self.memory.record(SECOND)
+        self.assertEqual((self.memory.newest(FIRST.vault_id), self.memory.newest(SECOND.vault_id)), (FIRST, None))
+
+    def test_a_record_that_cannot_be_written_says_so_and_stays_as_it_was(self):
+        self.memory.record(FIRST)
+        kept = self.memory.path.read_bytes()
+        for error in (OSError("no space left"), VaultError("Could not verify the written file.")):
+            with patch.object(vault, "atomic_write", side_effect=error), self.assertRaises(type(error)):
+                self.memory.record(SECOND)
+            self.assertEqual(self.memory.path.read_bytes(), kept)
 
     def test_a_folder_or_a_link_in_its_place_cannot_be_read(self):
         self.memory.path.mkdir()
@@ -210,8 +223,8 @@ epoch and the revision of the newest file that was opened or written on this com
 stands beside the settings, and is read and written under their lock.
 
 It is the memory of one computer and no more. Another computer has its own. Whoever can write both
-a vault and this record can put both back together. And a record that is gone starts again with
-the first file it is shown.
+a vault and this record can put both back together. A record that is gone starts again with the
+first file it is shown, and one that cannot be read starts again only when it is told to.
 """
 from dataclasses import asdict, dataclass
 import json
@@ -269,14 +282,18 @@ class Memory:
         """The mark of the newest file accepted for this vault, or None when none was."""
         return self._marks().get(vault_id)
 
-    def record(self, header):
+    def record(self, header, *, anew=False):
         """Take the file with this header for the newest of its vault, whatever the record said before.
 
-        A record that cannot be read is begun again with this one vault.
+        A record that cannot be read raises `Unreadable` and is left as it is: writing it again would
+        drop what it holds of every other vault. With `anew` it is begun again with this one vault.
+        That is for the person's yes to a file the record could not speak for, and for nothing else.
         """
         try:
             marks = self._marks()
         except Unreadable:
+            if not anew:
+                raise
             marks = {}
         mark = Mark.of(header)
         if marks.get(mark.vault_id) != mark:
@@ -320,16 +337,27 @@ seen.json
 - [ ] **Step 5: Run the tests**
 
 Run: `python -m unittest discover -s tests -p "test_seen.py" -v`
-Expected: 7 tests, OK. On a system that does not let the test make a link, one is skipped.
+Expected: 8 tests, OK. On a system that does not let the test make a link, one is skipped.
 
 Run: `python -W error -m unittest discover -s tests -v`
-Expected: 185 tests, OK.
+Expected: 186 tests, OK.
 
 - [ ] **Step 6: Commit**
 
 ```bash
 git add src/seen.py tests/test_seen.py tests/run_native.py .gitignore
 git commit -m "Keep a record of the newest file this computer has accepted for each vault" -m "A vault file says nothing about the files that came after it. The record is what will tell an older copy from the current one: for each vault, the key, the epoch and the revision of the newest file that was opened or written here, in a small file beside the settings. Nothing asks it yet."
+```
+
+**Amended after the review of this task.** The first commit of the task, `5c0c99e`, was made from this plan as it stood then: 7 tests, 185 in the suite. Its review found two things. `record` began a record it could not read again by itself, so a read that fails for a moment, followed by a write that succeeds, dropped what the record holds of every other vault: an older copy of one of them would then be taken without a question. And no test showed that `record` raises when the write fails. Both files are given above as they stand after the change, and the numbers of Step 5 are the ones after it. The change is the second commit of the task:
+
+- [ ] **Step 7: Begin a record that cannot be read again only when told to**
+
+Put `src/seen.py` and `tests/test_seen.py` in place as Steps 1 and 3 give them, and run the two commands of Step 5.
+
+```bash
+git add src/seen.py tests/test_seen.py
+git commit -m "Begin a record that cannot be read again only when told to" -m "A record that could not be read was begun again whenever a file was recorded. A read that fails for a moment would then drop what the record holds of every other vault, and an older copy of one of them would be taken without a question. Now such a record is left as it is, and it is begun again only when the caller says so: the next task does that on the person's yes and nowhere else. A test shows that a write that fails is reported and leaves the record as it was."
 ```
 
 ---
@@ -340,7 +368,7 @@ git commit -m "Keep a record of the newest file this computer has accepted for e
 - Modify: `src/vaults.py`, `src/password_utils.py`, `src/web_app.py`, `src/cli.py`, `tests/test_vaults.py`, `tests/test_security.py`
 
 **Interfaces:**
-- Consumes: `seen.Memory`, `seen.Mark`, `seen.Unreadable`, `seen.NAME` (Task 1).
+- Consumes: `seen.Memory` with `newest(vault_id)` and `record(header, *, anew=False)`, `seen.Mark`, `seen.Unreadable`, `seen.NAME` (Task 1).
 - Produces, in `src/vaults.py`: `NotNewest(why, path=None)`, a `VaultError` with the attribute `why`, the reason in full sentences, and a message that adds ` Open it with Open File to review it first.` and, with a path, begins with `<path>: `; `opens(path, passphrase)`; `confirm(path, passphrase, memory)`; `unlock(path, passphrase, memory, *, accept_older=False)`; `read(path, held, memory)`; `update(path, held, change, memory)`; and `Review(memory)` with `count(path, data, passphrase, *, legacy=False)`, `successor(path, data, current, new, *, rotate=False, legacy=False)` and `settle()`. The functions `count` and `successor` of the module are gone: a review is how a file is counted or rewritten.
 - Produces, in `src/password_utils.py`: `open_file(path, pin, *, accept_older=False)` and `unlock(pin, *, accept_older=False)`, which raise `vaults.NotNewest`; `verify_pin`, which raises `vaults.Locked` in its place.
 - Produces, in the web layer: the answer `409` with `{"ok": false, "error": <message>, "older": <why>}` from `/api/pin/set`, `/api/pin/verify` and `/api/file/read`, and the field `accept_older` in the body of the last two.
@@ -349,7 +377,7 @@ What each place does with a file that is older than the record, or when the reco
 
 | Where | What happens |
 |---|---|
-| `vaults.unlock` | Raises `NotNewest`, and writes nothing. With `accept_older=True` it opens the file and makes it the newest; if that cannot be recorded, it raises and hands out nothing |
+| `vaults.unlock` | Raises `NotNewest`, and writes nothing. With `accept_older=True` it opens the file and makes it the newest; if that cannot be recorded, it raises and hands out nothing. A record that could not be read is begun again on that yes, and nowhere else |
 | `vaults.read`, `vaults.update` (a key held by a session) | Raise `Locked`, as for any file the session may no longer use |
 | `vaults.confirm` (a passphrase asked again) | Raises `NotNewest`. It never moves the record |
 | `vaults.Review` (the files of a change of passphrase, and a file that is adopted) | `settle()` raises `NotNewest` with the path of the file, unless the newest file of the same vault is in the same review. It never moves the record |
@@ -601,16 +629,36 @@ class Files(unittest.TestCase):
             with without(self.memory.path):  # the record cannot be written: the save is not a failed one for it
                 use()
             self.assertEqual((mark().revision, self.held.header.revision), (2, 3))
+        withheld = patch.object(seen.Memory, "record", side_effect=seen.Unreadable("withheld for a moment"))
+        with withheld:  # nor when the record cannot be read at that moment
+            self.assertEqual(texts(vaults.read(self.path, self.held, self.memory)), [ITEM, OTHER, OTHER])
+        self.assertEqual(mark().revision, 2)
         # The record is behind the file, never ahead of it, and the next file accepted moves it on.
         self.assertEqual(texts(vaults.read(self.path, self.held, self.memory)), [ITEM, OTHER, OTHER])
         self.assertEqual((mark().revision, mark()), (3, seen.Mark.of(self.held.header)))
 
     def test_an_older_copy_is_not_handed_out_when_taking_it_cannot_be_recorded(self):
+        other = self.path.with_name("other.vault")
+        vault.atomic_write(other, vaults.fresh([OTHER], MASTER))
+        vaults.unlock(other, MASTER, self.memory)  # the record holds another vault too
         self.older_copy()
         record = self.memory.path.read_bytes()
         with patch.object(vault, "atomic_write", side_effect=OSError("no space left")), self.assertRaises(OSError):
             vaults.unlock(self.path, MASTER, self.memory, accept_older=True)
-        self.assertEqual(self.memory.path.read_bytes(), record)
+        # The record could be read when the file was compared and is withheld when the yes is to be kept:
+        # it is not begun again, which would drop the other vault from it.
+        read = vault.contents
+        reads = []
+
+        def withheld(path):
+            reads.append(Path(path))
+            if reads.count(self.memory.path) == 2:
+                raise PermissionError("held by another program")
+            return read(path)
+
+        with patch.object(vault, "contents", side_effect=withheld), self.assertRaises(seen.Unreadable):
+            vaults.unlock(self.path, MASTER, self.memory, accept_older=True)
+        self.assertEqual((self.memory.path.read_bytes(), reads.count(self.memory.path)), (record, 2))
         self.assert_locked(self.held)
 
     def test_a_record_that_cannot_be_read_refuses_until_the_person_takes_the_file(self):
@@ -864,13 +912,16 @@ def _stored(path):
     return data
 
 
+UNREADABLE = ("This computer's record of the vaults it has opened cannot be read, so it cannot tell whether "
+              "this file is the newest one.")
+
+
 def _behind(header, memory):
     """Why the file with this header cannot be taken for the newest of its vault, or None when it can."""
     try:
         mark = memory.newest(header.vault_id)
     except seen.Unreadable:
-        return ("This computer's record of the vaults it has opened cannot be read, so it cannot tell whether "
-                "this file is the newest one.")
+        return UNREADABLE
     if mark is None or layout.not_older(header, mark):
         return None
     if (header.key_id, header.epoch) == (mark.key_id, mark.epoch):
@@ -920,7 +971,9 @@ def unlock(path, passphrase, memory, *, accept_older=False):
     if not why:
         _follow(opened.header, memory)
     elif accept_older:
-        memory.record(opened.header)  # this has to be kept: without it every read that follows is refused
+        # This has to be kept: without it every read that follows is refused. A record that could not
+        # be read is begun again here, on the person's yes, and nowhere else.
+        memory.record(opened.header, anew=why == UNREADABLE)
     else:
         raise NotNewest(why)
     return Held(opened.master_key, opened.header), opened.entries
@@ -1742,7 +1795,7 @@ with
 - [ ] **Step 8: Run the suite**
 
 Run: `python -W error -m unittest discover -s tests -v`
-Expected: 208 tests, OK.
+Expected: 209 tests, OK.
 
 - [ ] **Step 9: Commit**
 
@@ -2024,10 +2077,10 @@ It drives a packaged migration, a multiline edit, rotation of two working vaults
 - [ ] **Step 4: Run the suite, and the packaged check where it can run**
 
 Run: `python -W error -m unittest discover -s tests -v`
-Expected: 208 tests, OK.
+Expected: 209 tests, OK.
 
 Run, where Chromium and the package index can be reached: `python tests/run_native.py --browser`
-Expected: the copy's suite, 167 tests, OK; then `PASS: packaged UI migration, exact edit, two vaults, tab revocation, restart and an older copy` and `PASS: source, interrupted migration, restore and packaged restart on <system>`. On pull request 1 the job `Packaged app on windows-latest` prints the same, and so does `Packaged app on macos-latest` until Task 5.
+Expected: the copy's suite, 168 tests, OK; then `PASS: packaged UI migration, exact edit, two vaults, tab revocation, restart and an older copy` and `PASS: source, interrupted migration, restore and packaged restart on <system>`. On pull request 1 the job `Packaged app on windows-latest` prints the same, and so does `Packaged app on macos-latest` until Task 5.
 
 - [ ] **Step 5: Commit**
 
@@ -2139,7 +2192,7 @@ with
 - [ ] **Step 4: Run the suite**
 
 Run: `python -W error -m unittest discover -s tests -v`
-Expected: 208 tests, OK.
+Expected: 209 tests, OK.
 
 - [ ] **Step 5: Commit**
 
@@ -2311,7 +2364,7 @@ Run: `python -m unittest discover -s tests -p "test_workflows.py" -v`
 Expected: 5 tests, OK. If `test_the_checks_change_only_on_purpose` fails, `ci.yml` is not the file given here. Find the difference. Do not set the digest to the one the message offers.
 
 Run: `python -W error -m unittest discover -s tests -v`
-Expected: 208 tests, OK.
+Expected: 209 tests, OK.
 
 - [ ] **Step 4: Commit**
 
