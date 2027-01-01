@@ -146,3 +146,47 @@ macOS.
 Los nombres internos y el reparto del código entre módulos, siempre que la
 comparación viva en un solo lugar: el módulo por el que la aplicación toca los
 archivos de bóveda.
+
+## Tres ajustes hechos al probar el diseño, después de la aprobación
+
+Antes de escribir el plan se construyó un prototipo completo y se probó con
+casos que este diseño no nombraba. Tres de ellos lo cambiaron. Ninguno cambia
+lo que la persona ve en el caso normal: un archivo, una computadora.
+
+**1. Dos archivos registrados de la misma bóveda.** Quien mueve su bóveda
+copiándola a otra carpeta y cambiando la ruta deja dos archivos en la lista de
+la aplicación: el nuevo, que sigue avanzando, y el anterior, que se queda
+atrás. Con el diseño tal como estaba, ese archivo anterior contaba como «copia
+más vieja» y ningún cambio de frase volvía a ser posible. Ahora el cambio de
+frase deja pasar una copia más vieja en un solo caso: cuando el archivo más
+nuevo de esa misma bóveda también está en la lista. Nada de esa bóveda falta
+en lo que el cambio reescribe. En cualquier otro caso se niega, como antes, y
+ahora dice de qué archivo habla.
+
+**2. La frase que se pide dentro de una sesión compara, pero no mueve la
+memoria.** Antes la movía. Eso impedía cambiar la ruta hacia una copia más
+vieja de la misma bóveda incluso después de revisarla con «Open File»: al
+pedir la frase, la memoria volvía al archivo más nuevo y la copia quedaba
+rechazada otra vez. Ahora solo mueven la memoria un desbloqueo, una lectura y
+un guardado.
+
+**3. Si la memoria no se puede escribir, la aplicación sigue.** En Windows, un
+antivirus o un programa de respaldo puede tener ese archivo abierto un
+instante. Con el diseño tal como estaba, un guardado que sí había quedado en
+la bóveda se informaba como fallido. Ahora la memoria sigue al archivo lo
+mejor que puede: si no se puede escribir, se queda atrás y vuelve a intentarlo
+con el siguiente archivo que se acepte. Mientras tanto avisa menos. Hay una
+excepción: aceptar una copia más vieja exige poder anotarlo. Si no se puede,
+la copia no se abre y la aplicación dice que el almacenamiento local no está
+disponible. Y una memoria que el sistema no deja leer se trata igual que una
+dañada: la misma pregunta.
+
+Dos límites más, que se suman a «Lo que no cubre»:
+
+- Mientras la memoria no se pueda escribir, avisa menos. Nadie se entera.
+- Dos archivos de una misma bóveda que recibieron cada uno una llave nueva son,
+  para esta computadora, copias más viejas el uno del otro. Solo uno puede ser
+  el más nuevo a la vez. Cambiar la frase funciona con los dos en la lista.
+  Pasar del uno al otro con «Change Path» no: se niega. Para usar el otro hay
+  que ponerlo en el lugar del archivo de la bóveda y desbloquear; la
+  aplicación pregunta y, con un sí, lo toma.
