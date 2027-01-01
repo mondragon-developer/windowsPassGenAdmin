@@ -4,7 +4,7 @@
 
 **Goal:** A vault file that is older than the newest one this computer has opened or written is no longer opened with the passphrase alone: the app says why and asks, and a session that is open locks without reading or writing it. At the end of the plan, macOS leaves the pull-request runs of `Checks`.
 
-**Architecture:** One new module keeps, beside the settings, a record of the newest file accepted for each vault. `src/vaults.py`, the module through which the app touches vault files, asks that record every time a file is opened, with the passphrase or with a key that a session holds, and it is the only place that does. Only an unlock, a read and a save move the record. The profile hands the record in. The web layer and the console decide only what to tell the person.
+**Architecture:** One new module keeps, beside the settings, a record of the newest file accepted for each vault. `src/vaults.py`, the module through which the app touches vault files, asks that record every time a file is opened, with the passphrase or with a key that a session holds, and it is the only place that does. Only an unlock, a read, a save and a change of passphrase that is written move the record. The profile hands the record in. The web layer and the console decide only what to tell the person.
 
 **Tech Stack:** Python 3.11; Flask; the page's own JavaScript; `unittest`; Playwright for the browser check of the packaged application; GitHub Actions.
 
@@ -21,17 +21,17 @@
 | Where the settings live | `ENV_FILE_PATH.parent`, under the lock of `password_utils.transaction()`. The tests replace `ENV_FILE_PATH` with one in a temporary folder |
 | The suite | 178 tests from the repository root; 137 in the copy that `tests/run_native.py` makes |
 | Two files of one vault | **Change Path** to a copy of the vault registers both files, and nothing in the app takes a file off that list. After it the copy goes on and the first file stays behind: an older copy that is registered, by the app's own doing |
-| A full prototype | Built and run before this plan was written, so that every file below has been run: the suite at 209 tests, the packaged application on Linux with the browser check, and 55 ways of weakening the new code, each caught by a test |
+| A full prototype | Built and run before this plan was written, so that every file below has been run: the suite at 216 tests, the packaged application on Linux with the browser check, and 63 ways of weakening the new code, each caught by a test |
 
 ## Global Constraints
 
 - The vault format and the settings file do not change. Nothing under `src/vault4/` is touched, and `src/rotation.py` is not touched.
 - The application gets no new dependency.
 - The comparison lives in `src/vaults.py` alone. No other module opens a VAULT4 file.
-- The record moves only after a file was opened or written: by an unlock, a read or a save. A passphrase asked again inside a session, and the review before a change, compare and move nothing. Nothing writes the record in the middle of a change of several vaults, and nothing reads a header that was not opened.
+- The record moves only after a file was opened or written: by an unlock, a read, a save, and by a change of passphrase once all its files are written. A passphrase asked again inside a session, a change of path before its settings are written, and the review before a change compare and move nothing. Nothing writes the record in the middle of a change of several vaults, and nothing reads a header that was not opened.
 - A record that cannot be written never turns a read or a save into a failed one: it stays behind and is tried again. One write has to succeed, the one that takes an older copy.
 - The passphrase is checked before anything is said about the file. A refusal for an older copy is not a failed attempt.
-- Only the JSON value `true` in `accept_older` takes an older copy.
+- The yes to an older copy is the reason that was given, sent back unchanged in `accept_older`. Nothing else takes one, and a yes to one reason does not take a file that has another reason by then.
 - The texts the app shows are in English and are given here exactly. Notes for the owner are in Spanish, under `design/`.
 - Test data is fictitious: sites under `.invalid`, no personal names, domains, e-mails or account identifiers.
 - No file and no commit message carries an e-mail address, an account identifier of a service, a personal domain or a token.
@@ -44,7 +44,7 @@
 ## Review Focus
 
 1. **A backup restored on purpose.** The person must get in: unlocking asks, and a plain yes opens the file and makes it the newest. A fix that locks its owner out is a failure of this plan (Task 2, and in a real browser in Task 3).
-2. **A vault moved by copying.** Its first file stays registered and falls behind. Every later change of passphrase has to go through all the same, with or without a new key, and the file left behind is still reported when it is opened by itself (Task 2: `test_a_copy_of_the_vault_left_registered_does_not_stop_a_change_of_passphrase`).
+2. **A vault moved by copying.** Its first file stays registered and falls behind. Every later change of passphrase has to go through all the same, with or without a new key. After it the file left behind is still an older copy, and the complete file is not taken for one, also when neither of the two is the active vault (Task 2: `test_a_copy_of_the_vault_left_registered_does_not_stop_a_change_of_passphrase`, `test_a_copy_left_registered_is_still_an_older_copy_after_a_change_of_passphrase`, `test_with_a_new_key_the_complete_file_is_not_reported_as_the_old_one`).
 3. **A record that is damaged, gone, or cannot be written.** Damaged, or withheld by the system, it is treated as "cannot tell": the same question, and a yes begins it again. Gone, the first file shown is taken. When it cannot be written, a save that is in the vault is not reported as failed (Tasks 1, 2 and 4).
 4. **A power cut in the middle of a change.** The record may lag behind the file and may never run ahead of it. A save writes the file first and the record after it; a change of several vaults does not write the record at all, and the next unlock does (Task 2: `test_the_record_follows_the_file_and_never_runs_ahead`; the existing tests that stop a process on each side of a replacement run with the record in place).
 5. **Two tabs.** What one saved is not written over from the other after an older copy comes back, although the other one holds exactly that file (Task 2).
@@ -55,7 +55,9 @@
 - **Two files of one vault that each got a new key.** Each is an older copy of the other for this computer, and it takes one of them for the newest at a time. A change of passphrase goes through with both registered. Going from one to the other through **Change Path** is refused; the way is to put that file in the place of the vault and unlock, where the app asks. The design says so in its last section.
 - **Telling the person that the record cannot be written.** The app goes on and the record stays behind. The security policy says so (Task 4).
 - **Taking a file off the list of registered vaults.** The app has no way to do it, before this plan and after it.
-- **Moving the record when a passphrase change commits.** The next unlock does it. Until then the record lags, which is the safe side.
+- **A change of passphrase that stops between its files and the record.** The files are written and the record has not followed. It stays behind until they are opened again, and in that gap a copy that the change let through can pass for the newest. Finishing an interrupted change at the next start does not move the record either.
+- **Old settings put back beside a newer-format vault that is itself an older copy.** The upgrade is refused and points to **Open File**, which a profile that is not upgraded cannot reach. The way out is to put back the settings and the vault from the same backup, or to delete the record. Doing it properly needs a question in the upgrade dialog.
+- **The console's question during a change of path.** It would be asked while the profile's lock is held. It can be reached only if the record becomes unreadable between the unlock of the console and the change.
 - **Looking at a backup without taking it.** A yes in **Open File** makes that copy the newest for its vault, as a yes at unlock does. The next read of the active vault moves the record forward again. A mode that shows a file and remembers nothing would be a second rule; it is left for the day someone needs it.
 - **A way in the console to take an older copy of another vault during a change of path.** The refusal points to **Open File** in the window.
 - **What the decision log of phase 2 lists for the next phase:** a key planted at every path of the history, addresses inside commit messages, a test that every test file is in `INPUTS`, and the tests of the checks themselves on Windows and macOS.
@@ -65,9 +67,9 @@
 | File | Responsibility |
 |---|---|
 | `src/seen.py` (new) | The record: for each vault, the key, the epoch and the revision of the newest file this computer has accepted. Reads and writes one small file |
-| `src/vaults.py` | Asks the record whenever a file is opened, refuses an older copy, and moves the record after an unlock, a read or a save. `Review` holds the rule for the files of one change |
+| `src/vaults.py` | Asks the record whenever a file is opened, refuses an older copy, and moves the record after an unlock, a read or a save. `Review` holds the rule for the files of one change, and moves the record when that change is written |
 | `src/password_utils.py` | Says where the record is, hands it to `vaults`, and passes on the person's yes |
-| `src/web_app.py` | Answers a passphrase that opens an older copy with the reason, and takes `accept_older` |
+| `src/web_app.py` | Answers a passphrase that opens an older copy with the reason, and hands on the yes that comes back in `accept_older` |
 | `src/cli.py` | Asks in the console before an older copy is opened |
 | `web/index.html`, `web/app.js` | The question in the page: why, **Do not open**, **Use this copy anyway** |
 | `tests/test_seen.py` (new), `tests/test_vaults.py`, `tests/test_security.py`, `tests/browser_native.py` | The tests of each layer |
@@ -369,24 +371,24 @@ git commit -m "Begin a record that cannot be read again only when told to" -m "A
 
 **Interfaces:**
 - Consumes: `seen.Memory` with `newest(vault_id)` and `record(header, *, anew=False)`, `seen.Mark`, `seen.Unreadable`, `seen.NAME` (Task 1).
-- Produces, in `src/vaults.py`: `NotNewest(why, path=None)`, a `VaultError` with the attribute `why`, the reason in full sentences, and a message that adds ` Open it with Open File to review it first.` and, with a path, begins with `<path>: `; `opens(path, passphrase)`; `confirm(path, passphrase, memory)`; `unlock(path, passphrase, memory, *, accept_older=False)`; `read(path, held, memory)`; `update(path, held, change, memory)`; and `Review(memory)` with `count(path, data, passphrase, *, legacy=False)`, `successor(path, data, current, new, *, rotate=False, legacy=False)` and `settle()`. The functions `count` and `successor` of the module are gone: a review is how a file is counted or rewritten.
-- Produces, in `src/password_utils.py`: `open_file(path, pin, *, accept_older=False)` and `unlock(pin, *, accept_older=False)`, which raise `vaults.NotNewest`; `verify_pin`, which raises `vaults.Locked` in its place.
-- Produces, in the web layer: the answer `409` with `{"ok": false, "error": <message>, "older": <why>}` from `/api/pin/set`, `/api/pin/verify` and `/api/file/read`, and the field `accept_older` in the body of the last two.
+- Produces, in `src/vaults.py`: `NotNewest(why, path=None)`, a `VaultError` with the attribute `why`, the reason in full sentences, and a message that adds ` Open it with Open File to review it first.` and, with a path, begins with `<path>: `; `opens(path, passphrase)`; `confirm(path, passphrase, memory)`; `UNREADABLE`, the third reason below; `unlock(path, passphrase, memory, *, accept_older=None)`, where `accept_older` is the reason the person said yes to; `read(path, held, memory)`; `update(path, held, change, memory)`; and `Review(memory)` with `count(path, data, passphrase, *, legacy=False)`, `successor(path, data, current, new, *, rotate=False, legacy=False)`, `settle()` and `written()`. The functions `count` and `successor` of the module are gone: a review is how a file is counted or rewritten.
+- Produces, in `src/password_utils.py`: `open_file(path, pin, *, accept_older=None)` and `unlock(pin, *, accept_older=None)`, which raise `vaults.NotNewest` and take its `why` back as the yes; `verify_pin`, which raises `vaults.Locked` in its place.
+- Produces, in the web layer: the answer `409` with `{"ok": false, "error": <message>, "older": <why>}` from `/api/pin/set`, `/api/pin/verify` and `/api/file/read`, and the field `accept_older` in the body of the last two: the `older` text of that answer, sent back.
 
 What each place does with a file that is older than the record, or when the record cannot be read:
 
 | Where | What happens |
 |---|---|
-| `vaults.unlock` | Raises `NotNewest`, and writes nothing. With `accept_older=True` it opens the file and makes it the newest; if that cannot be recorded, it raises and hands out nothing. A record that could not be read is begun again on that yes, and nowhere else |
+| `vaults.unlock` | Raises `NotNewest`, and writes nothing. With the reason handed back in `accept_older` it opens the file and makes it the newest; if that cannot be recorded, it raises and hands out nothing. A yes to another reason is refused with the reason the file has now. A record that could not be read is begun again on that yes, and nowhere else |
 | `vaults.read`, `vaults.update` (a key held by a session) | Raise `Locked`, as for any file the session may no longer use |
 | `vaults.confirm` (a passphrase asked again) | Raises `NotNewest`. It never moves the record |
-| `vaults.Review` (the files of a change of passphrase, and a file that is adopted) | `settle()` raises `NotNewest` with the path of the file, unless the newest file of the same vault is in the same review. It never moves the record |
+| `vaults.Review` (the files of a change of passphrase, and a file that is adopted) | `settle()` raises `NotNewest` with the path of the file, unless the newest file of the same vault is in the same review. Reviewing moves nothing. `written()`, which `change_pin` calls after its last write, moves the record on to what the newest file of each vault became: the copy that was let through has been rewritten too, and only the record tells the two apart from then on |
 | `vaults.opens` (first set-up checks that the passphrase opens a file that is already there) | Asks nothing and remembers nothing: the unlock that follows does |
 | `password_utils.verify_pin` (a passphrase asked inside a session) | Raises `Locked`: the session ends, and the next unlock asks |
 | `/api/pin/verify`, `/api/pin/set`, `/api/file/read` | Answer `409` with the reason. No attempt is counted |
 | `/api/pin/confirm`, `/api/pin/plan`, `/api/pin/change`, `/api/path`, when the active vault is the older copy | `401`: the session is gone |
 | `/api/pin/plan`, `/api/pin/change`, when another registered vault is the older copy and the newest file of that vault is not registered | `400` with the message, which names the file and says where to look. Nothing is written and no attempt is counted |
-| `/api/path`, when the file it points to is the older copy | `400` with the message. Nothing is written and no attempt is counted. Once the person has taken the file in **Open File**, the same request goes through |
+| `/api/path`, when the file it points to is the older copy | `400` with the message. Nothing is written, the record does not move and no attempt is counted. Once the person has taken the file in **Open File**, the same request goes through. A file that is not older is compared and not recorded: the unlock that follows the change records it, after the settings are written |
 | The console | Prints the reason and asks for `use this copy` |
 
 Where the record cannot be written, an unlock, a read and a save go on all the same and the record stays behind (`_follow`). The next file accepted tries again.
@@ -581,8 +583,14 @@ class Files(unittest.TestCase):
         self.assertNotIsInstance(refused.exception, (vaults.Locked, codec.PassphraseRefused))
         self.assertEqual(self.memory.path.read_bytes(), record)
         with self.assertRaises(codec.PassphraseRefused):  # who does not have the passphrase is told nothing else
-            vaults.unlock(self.path, NEXT, self.memory, accept_older=True)
-        held, entries = vaults.unlock(self.path, MASTER, self.memory, accept_older=True)
+            vaults.unlock(self.path, NEXT, self.memory, accept_older=OLDER)
+        # The yes is the reason that was given, handed back. Anything else is not a yes to this file.
+        for other in (True, 1, "yes", OLDER + " ", [OLDER], vaults.UNREADABLE):
+            with self.assertRaises(vaults.NotNewest) as again:
+                vaults.unlock(self.path, MASTER, self.memory, accept_older=other)
+            self.assertEqual(again.exception.why, OLDER)
+        self.assertEqual(self.memory.path.read_bytes(), record)
+        held, entries = vaults.unlock(self.path, MASTER, self.memory, accept_older=OLDER)
         self.assertEqual((held.header.revision, texts(entries)), (1, [ITEM]))
         # From then on it is the newest: it opens without a question and the next save goes on from it.
         held = vaults.unlock(self.path, MASTER, self.memory)[0]
@@ -644,7 +652,7 @@ class Files(unittest.TestCase):
         self.older_copy()
         record = self.memory.path.read_bytes()
         with patch.object(vault, "atomic_write", side_effect=OSError("no space left")), self.assertRaises(OSError):
-            vaults.unlock(self.path, MASTER, self.memory, accept_older=True)
+            vaults.unlock(self.path, MASTER, self.memory, accept_older=OLDER)
         # The record could be read when the file was compared and is withheld when the yes is to be kept:
         # it is not begun again, which would drop the other vault from it.
         read = vault.contents
@@ -657,7 +665,7 @@ class Files(unittest.TestCase):
             return read(path)
 
         with patch.object(vault, "contents", side_effect=withheld), self.assertRaises(seen.Unreadable):
-            vaults.unlock(self.path, MASTER, self.memory, accept_older=True)
+            vaults.unlock(self.path, MASTER, self.memory, accept_older=OLDER)
         self.assertEqual((self.memory.path.read_bytes(), reads.count(self.memory.path)), (record, 2))
         self.assert_locked(self.held)
 
@@ -670,8 +678,10 @@ class Files(unittest.TestCase):
                 self.assertEqual(refused.exception.why, "This computer's record of the vaults it has opened cannot be "
                                  "read, so it cannot tell whether this file is the newest one.")
                 self.assert_locked(self.held)
+                with self.assertRaises(vaults.NotNewest):  # a yes to an older save is not a yes to this
+                    vaults.unlock(self.path, MASTER, self.memory, accept_older=OLDER)
                 self.assertEqual(self.memory.path.read_bytes(), damage)
-                held = vaults.unlock(self.path, MASTER, self.memory, accept_older=True)[0]
+                held = vaults.unlock(self.path, MASTER, self.memory, accept_older=refused.exception.why)[0]
                 self.assertEqual(self.memory.newest(held.header.vault_id), seen.Mark.of(held.header))
                 self.assertEqual(vaults.read(self.path, self.held, self.memory), self.entries)
 
@@ -718,6 +728,72 @@ class Files(unittest.TestCase):
                 with self.assertRaises(vaults.NotNewest) as refused:
                     review(files, rotate=rotate)
                 self.assertEqual(str(refused.exception), f"{named}: {OLDER} Open it with Open File to review it first.")
+        self.assertEqual(self.memory.path.read_bytes(), record)
+
+    def left_behind(self, rotate):
+        """A vault moved by copying, then a change of passphrase over both files. Returns the file left behind."""
+        left = self.path.with_name("left.vault")
+        left.write_bytes(self.path.read_bytes())  # save 1 stays under another name
+        self.add()  # and the vault itself goes on to save 2
+        review = vaults.Review(self.memory)
+        files = [(left, left.read_bytes()), (self.path, self.path.read_bytes())]
+        rewritten = [review.successor(path, data, MASTER, NEXT, rotate=rotate)[1] for path, data in files]
+        review.settle()
+        record = self.memory.path.read_bytes()
+        for (path, _), data in zip(files, rewritten):
+            path.write_bytes(data)
+        self.assertEqual(self.memory.path.read_bytes(), record)  # the review itself moved nothing
+        review.written()
+        return left
+
+    def test_a_change_that_is_written_leaves_the_copy_that_was_let_through_an_older_copy(self):
+        left = self.left_behind(rotate=False)
+        with self.assertRaises(vaults.NotNewest) as refused:
+            vaults.unlock(left, NEXT, self.memory)
+        self.assertEqual(refused.exception.why, "This file is save 2 of the vault. The last one this computer opened "
+                         "was save 3. Anything saved after save 2 is not in this file.")
+        held, entries = vaults.unlock(self.path, NEXT, self.memory)
+        self.assertEqual((texts(entries), self.memory.newest(held.header.vault_id)), ([ITEM, OTHER], seen.Mark.of(held.header)))
+
+    def test_with_a_new_key_the_complete_file_is_not_taken_for_the_old_one(self):
+        left = self.left_behind(rotate=True)
+        with self.assertRaises(vaults.NotNewest) as refused:
+            vaults.unlock(left, NEXT, self.memory)
+        self.assertEqual(refused.exception.why, "This file comes from before the key of the vault was last replaced, or "
+                         "from another copy of the vault. Anything saved since then is not in this file.")
+        held, entries = vaults.unlock(self.path, NEXT, self.memory)
+        self.assertEqual((texts(entries), held.header.epoch, self.memory.newest(held.header.vault_id)),
+                         ([ITEM, OTHER], 2, seen.Mark.of(held.header)))
+
+    def test_the_record_follows_the_newest_file_of_a_vault_whatever_the_order(self):
+        first = self.path.read_bytes()
+        self.add()
+        second = self.path.read_bytes()
+        # The newer file wins wherever it stands. Of two that are the same, the first one met does: with a
+        # new key each becomes a copy of its own, and the first is the active vault when it is among them.
+        cases = (([first, second], False, 1), ([second, first], False, 0), ([first, second], True, 1),
+                 ([second, first], True, 0), ([second, second], True, 0))
+        for number, (files, rotate, winner) in enumerate(cases):
+            memory = seen.Memory(self.path.with_name(f"unknown-{number}.json"))  # a computer that knows no vault
+            review = vaults.Review(memory)
+            rewritten = [review.successor("a file", data, MASTER, NEXT, rotate=rotate)[1] for data in files]
+            review.settle()
+            self.assertFalse(memory.path.exists())
+            review.written()
+            became = codec.open_with_passphrase(rewritten[winner], NEXT).header
+            self.assertEqual(memory.newest(became.vault_id), seen.Mark.of(became))
+
+    def test_a_review_that_wrote_nothing_or_cannot_write_the_record_moves_nothing(self):
+        record = self.memory.path.read_bytes()
+        review = vaults.Review(self.memory)
+        self.assertEqual(review.count(self.path, self.path.read_bytes(), MASTER), 1)
+        review.settle()
+        review.written()  # a plan counts and rewrites nothing: there is nothing to follow
+        self.assertEqual(self.memory.path.read_bytes(), record)
+        review = vaults.Review(self.memory)
+        review.successor(self.path, self.path.read_bytes(), MASTER, NEXT)
+        with patch.object(vault, "atomic_write", side_effect=OSError("no space left")):
+            review.written()  # the files are written by then: the change is not a failed one for it
         self.assertEqual(self.memory.path.read_bytes(), record)
 
     def test_a_review_cannot_tell_without_the_record(self):
@@ -864,7 +940,7 @@ if __name__ == "__main__":
 - [ ] **Step 2: Run them to see them fail**
 
 Run: `python -m unittest discover -s tests -p "test_vaults.py" -v`
-Expected: 26 errors, each `TypeError: unlock() takes 2 positional arguments but 3 were given`.
+Expected: 30 errors, each `TypeError: unlock() takes 2 positional arguments but 3 were given`.
 
 - [ ] **Step 3: Write the module**
 
@@ -951,29 +1027,30 @@ def opens(path, passphrase):
 def confirm(path, passphrase, memory):
     """Raise unless the passphrase opens the file and the file is not an older copy. Nothing is remembered.
 
-    This is the passphrase asked again inside a session. It hands out no key and takes no file for the
-    newest: only an unlock, a read or a save does.
+    This is for the passphrase asked again inside a session, and for the file a change of path points
+    to. It hands out no key and takes no file for the newest.
     """
     why = _behind(codec.open_with_passphrase(_stored(path), passphrase).header, memory)
     if why:
         raise NotNewest(why)
 
 
-def unlock(path, passphrase, memory, *, accept_older=False):
+def unlock(path, passphrase, memory, *, accept_older=None):
     """The key and the entries of a file that the passphrase opens.
 
     A file that is older than the newest one this computer has accepted for the vault is refused
-    with `NotNewest`. With `accept_older` the person has been told and takes it: from then on it
-    is the newest.
+    with `NotNewest`. `accept_older` is the person's yes: the reason they were given, handed back.
+    With it the file is taken, and from then on it is the newest. A yes to another reason is not a
+    yes to this file: it is refused again, with the reason it has now.
     """
     opened = codec.open_with_passphrase(_stored(path), passphrase)
     why = _behind(opened.header, memory)
     if not why:
         _follow(opened.header, memory)
-    elif accept_older:
+    elif why == accept_older:
         # This has to be kept: without it every read that follows is refused. A record that could not
         # be read is begun again here, on the person's yes, and nowhere else.
-        memory.record(opened.header, anew=why == UNREADABLE)
+        memory.record(opened.header, anew=why is UNREADABLE)
     else:
         raise NotNewest(why)
     return Held(opened.master_key, opened.header), opened.entries
@@ -1022,35 +1099,49 @@ class Review:
 
     An older copy among them is refused. One older copy is let through: the one whose vault has its
     newest file in the same review. A vault moved by copying leaves such a file registered, and
-    nothing of that vault is missing from what the change rewrites. Nothing is remembered.
+    nothing of that vault is missing from what the change rewrites.
+
+    The review remembers nothing. When the change is in the files, `written` moves the record on to
+    what the newest file of each vault became. The copy that was let through has been rewritten as
+    well, and from then on only the record tells the two apart.
     """
 
     def __init__(self, memory):
         self._memory = memory
         self._older = {}  # vault id -> (path, why) of the first older copy met
-        self._newest = set()  # ids of the vaults whose newest file was met
+        self._newest = {}  # vault id -> the header of the newest file met
+        self._becomes = {}  # vault id -> the header of what that file is rewritten into
 
     def _opened(self, path, data, passphrase):
+        """The file opened, and whether it is the newest of its vault met so far."""
         opened = codec.open_with_passphrase(data, passphrase)
-        why = _behind(opened.header, self._memory)
+        header = opened.header
+        why = _behind(header, self._memory)
         if why:
-            self._older.setdefault(opened.header.vault_id, (path, why))
-        else:
-            self._newest.add(opened.header.vault_id)
-        return opened
+            self._older.setdefault(header.vault_id, (path, why))
+            return opened, False
+        kept = self._newest.get(header.vault_id)
+        newest = kept is None or (layout.not_older(header, kept) and not layout.not_older(kept, header))
+        if newest:
+            self._newest[header.vault_id] = header
+        return opened, newest
 
     def count(self, path, data, passphrase, *, legacy=False):
         """How many entries the file holds."""
         if data.startswith(layout.PREFIX):
-            return len(self._opened(path, data, passphrase).entries)
+            return len(self._opened(path, data, passphrase)[0].entries)
         return len(vault.decode(data, passphrase, migrate=legacy))
 
     def successor(self, path, data, current, new, *, rotate=False, legacy=False):
         """The entry count and the bytes the file becomes under a new passphrase."""
         if data.startswith(layout.PREFIX):
-            opened = self._opened(path, data, current)
+            opened, newest = self._opened(path, data, current)
             rewrite = codec.rotate if rotate else codec.change_passphrase
-            return len(opened.entries), rewrite(opened, new)
+            encoded = rewrite(opened, new)
+            if newest:
+                # Opened with its new passphrase first, like every header the record is given.
+                self._becomes[opened.header.vault_id] = codec.open_with_passphrase(encoded, new).header
+            return len(opened.entries), encoded
         records = vault.decode(data, current, migrate=legacy)
         return len(records), fresh(records, new)
 
@@ -1062,16 +1153,26 @@ class Review:
         for vault_id, (path, why) in self._older.items():
             if vault_id not in self._newest:
                 raise NotNewest(why, path)
+
+    def written(self):
+        """Move the record on to what the newest file of each vault became.
+
+        Call it once the change is in the files, and not before: the record may stay behind a file
+        and may never run ahead of one. Like every move of the record after a write, it does not
+        fail when the record cannot be written.
+        """
+        for header in self._becomes.values():
+            _follow(header, self._memory)
 ```
 
 - [ ] **Step 4: Run them**
 
 Run: `python -m unittest discover -s tests -p "test_vaults.py" -v`
-Expected: 26 tests, OK.
+Expected: 30 tests, OK.
 
 - [ ] **Step 5: Hand the record in from the profile**
 
-In `src/password_utils.py`, nineteen replacements.
+In `src/password_utils.py`, twenty-two replacements.
 
 Replace
 
@@ -1125,7 +1226,9 @@ Replace
 with
 
 ```python
-                vaults.unlock(target, pin, _memory())
+                # Compared here and taken in by the unlock that follows the change: the record does
+                # not move before the settings are written.
+                vaults.confirm(target, pin, _memory())
 ```
 
 Replace
@@ -1138,10 +1241,11 @@ def open_file(path, pin):
 with
 
 ```python
-def open_file(path, pin, *, accept_older=False):
+def open_file(path, pin, *, accept_older=None):
     """The key of any vault file, or None when the passphrase is refused.
 
-    An older copy of a vault this computer has opened raises `vaults.NotNewest`, unless the person accepts it.
+    An older copy of a vault this computer has opened raises `vaults.NotNewest`. `accept_older` is the
+    person's yes to it: the reason that exception gave, handed back.
     """
 ```
 
@@ -1166,7 +1270,7 @@ def unlock(pin):
 with
 
 ```python
-def unlock(pin, *, accept_older=False):
+def unlock(pin, *, accept_older=None):
 ```
 
 Replace
@@ -1222,9 +1326,10 @@ Replace
 with
 
 ```python
-    """Run `action` on every registered vault. Returns (path, revision, result) rows and writes nothing.
+    """Run `action` on every registered vault. Returns the review and its (path, revision, result) rows.
 
-    An older copy among them is refused, unless the newest file of the same vault is among them too.
+    Nothing is written. An older copy among the vaults is refused, unless the newest file of the same
+    vault is among them too.
     """
 ```
 
@@ -1244,6 +1349,18 @@ with
 Replace
 
 ```python
+        if any(Path(path).samefile(seen) for seen, _, _ in reviewed):
+```
+
+with
+
+```python
+        if any(Path(path).samefile(other) for other, _, _ in reviewed):
+```
+
+Replace
+
+```python
             result = action(data, legacy)
 ```
 
@@ -1256,14 +1373,14 @@ with
 Replace
 
 ```python
-        reviewed.append((path, rotation.digest(data), result))
+    return reviewed
 ```
 
 with
 
 ```python
-        reviewed.append((path, rotation.digest(data), result))
     review.settle()
+    return review, reviewed
 ```
 
 Replace
@@ -1276,7 +1393,7 @@ Replace
 with
 
 ```python
-        reviewed = _review(_read_env_file(), current, lambda review, path, data, legacy: review.count(
+        _, reviewed = _review(_read_env_file(), current, lambda review, path, data, legacy: review.count(
             path, data, current, legacy=legacy))
 ```
 
@@ -1290,8 +1407,36 @@ Replace
 with
 
 ```python
-        reviewed = _review(values, current, lambda review, path, data, legacy: review.successor(
+        review, reviewed = _review(values, current, lambda review, path, data, legacy: review.successor(
             path, data, current, new, rotate=rotate, legacy=legacy))
+```
+
+Replace
+
+```python
+            _finish_rotation(values, records)
+```
+
+with
+
+```python
+            _finish_rotation(values, records)
+            review.written()
+```
+
+Replace
+
+```python
+            _make_official(values)
+            _write_env_file(values)
+```
+
+with
+
+```python
+            _make_official(values)
+            _write_env_file(values)
+        review.written()
 ```
 
 Replace
@@ -1348,7 +1493,10 @@ with
 
 
 def older(exc):
-    """The answer to a passphrase that opens an older copy: why, for the page to ask whether to use it."""
+    """The answer to a passphrase that opens an older copy: why, for the page to ask whether to use it.
+
+    The yes is that reason sent back in `accept_older`. It takes the file only while the reason still holds.
+    """
     return jsonify(ok=False, error=str(exc), older=exc.why), 409
 ```
 
@@ -1381,7 +1529,7 @@ with
 ```python
         # Unlocking is the check, so the passphrase is derived only once.
         try:
-            key = store.unlock(pin, accept_older=g.body.get("accept_older") is True)
+            key = store.unlock(pin, accept_older=g.body.get("accept_older"))
         except vaults.NotNewest as exc:
             return older(exc)
 ```
@@ -1410,7 +1558,7 @@ with
 
 ```python
     try:
-        key = store.open_file(path, g.body.get("pin"), accept_older=g.body.get("accept_older") is True)
+        key = store.open_file(path, g.body.get("pin"), accept_older=g.body.get("accept_older"))
     except vaults.NotNewest as exc:
         return older(exc)
 ```
@@ -1450,7 +1598,7 @@ def open_active(secret):
         answer = input('Type "use this copy" to open it anyway, or press Enter to leave it: ')
         if answer.strip().lower() != "use this copy":
             raise store.VaultError("Not opened.") from None
-        return store.unlock(secret, accept_older=True)
+        return store.unlock(secret, accept_older=older.why)
 ```
 
 Replace
@@ -1505,9 +1653,9 @@ with
 
 - [ ] **Step 7: The tests of the profile, the web layer and the console**
 
-One test of the web layer said that unlocking again brings the older copy in. It is replaced, and eleven are added.
+One test of the web layer said that unlocking again brings the older copy in. It is replaced, and fourteen are added. Two earlier tests change: a backup from before a change of passphrase is now reported as an older copy when it is opened here.
 
-In `tests/test_security.py`, six replacements.
+In `tests/test_security.py`, eight replacements.
 
 Replace
 
@@ -1571,13 +1719,29 @@ with
         with self.assertRaisesRegex(vaults.Locked, "Session locked"):
             store.set_password_file_path(str(self.second), pin=MASTER)
         # Who does not have the passphrase is told nothing about the file.
-        self.assertIsNone(store.unlock(NEXT, accept_older=True))
+        self.assertIsNone(store.unlock(NEXT, accept_older=OLDER))
         self.assertFalse(store.verify_pin(NEXT))
         self.assertEqual((self.path.read_bytes(), self.config.read_bytes(), (self.home / "seen.json").read_bytes(),
                           self.second.exists()), (older, *before, False))
-        self.assertIsNotNone(store.unlock(MASTER, accept_older=True))
+        with self.assertRaises(vaults.NotNewest):  # a yes is the reason that was given, and nothing else
+            store.unlock(MASTER, accept_older=True)
+        self.assertIsNotNone(store.unlock(MASTER, accept_older=OLDER))
         self.assertTrue(store.verify_pin(MASTER))
         self.assertEqual(self.entries(), [ITEM] * 0)
+
+    def test_a_change_of_path_that_fails_leaves_the_record_where_it_was(self):
+        store.set_pin(MASTER)
+        self.assertIsNotNone(store.unlock(MASTER))
+        newer = self.home / "newer.vault"  # a copy of the vault that went on, which this computer has not opened
+        newer.write_bytes(vault4.codec.save(self.opened(), [vault4.new_entry(**ITEM)]))
+        record = (self.home / "seen.json").read_bytes()
+        with patch.object(store, "_write_env_file", side_effect=OSError("no space left")), self.assertRaises(OSError):
+            store.set_password_file_path(str(newer), pin=MASTER)
+        # The settings still name the first file. Had the record moved, that file would be an older copy now.
+        self.assertEqual((self.home / "seen.json").read_bytes(), record)
+        self.assertIsNotNone(store.unlock(MASTER))
+        store.set_password_file_path(str(newer), pin=MASTER)
+        self.assertEqual(self.entries(path=newer), [ITEM])
 
     def test_what_the_record_cannot_tell(self):
         store.set_pin(MASTER)
@@ -1618,6 +1782,44 @@ with
 Replace
 
 ```python
+        self.assertEqual(self.entries(MASTER, backup), [ITEM])
+```
+
+with
+
+```python
+        # The backup is left alone: it still opens with the old passphrase. It is an older copy from now
+        # on, and the app says so to who opens it here: the change itself moved the record.
+        self.assertEqual([{name: entry[name] for name in ITEM} for entry in self.opened(MASTER, backup).entries], [ITEM])
+        with self.assertRaises(vaults.NotNewest) as refused:
+            store.open_file(str(backup), MASTER)
+        self.assertEqual(refused.exception.why, "This file is save 2 of the vault. The last one this computer opened "
+                         "was save 3. Anything saved after save 2 is not in this file.")
+```
+
+Replace
+
+```python
+        store.change_pin(MASTER, NEXT, rotate=True)
+        self.assertEqual(config, self.config.read_bytes())
+```
+
+with
+
+```python
+        store.change_pin(MASTER, NEXT, rotate=True)
+        self.assertEqual(config, self.config.read_bytes())
+        # The change itself moved the record, before anything opened the new file: the file from before
+        # it is an older copy from now on.
+        kept = self.home / "kept.vault"
+        kept.write_bytes(original)
+        with self.assertRaises(vaults.NotNewest):
+            store.open_file(str(kept), MASTER)
+```
+
+Replace
+
+```python
     def test_an_older_copy_put_back_locks_the_session_until_the_passphrase_is_given(self):
 ```
 
@@ -1639,16 +1841,15 @@ with
 ```python
         self.assertEqual(self.call("generate", {}, token).status_code, 401)  # the session is gone, not refused once
         # The passphrase alone no longer brings the older copy in. The person is told why, as often as they
-        # ask, and being told is not a failed attempt. Only a plain yes takes the file.
-        for body in [dict(pin=MASTER)] * sessions.MAX_FAILURES + [dict(pin=MASTER, accept_older="yes"),
-                                                                   dict(pin=MASTER, accept_older=1)]:
-            response = self.call("pin/verify", body)
+        # ask, and being told is not a failed attempt. The yes is that reason, sent back: nothing else is one.
+        for yes in [None] * sessions.MAX_FAILURES + [True, "yes", 1, [OLDER], dict(why=OLDER), OLDER.upper()]:
+            response = self.call("pin/verify", dict(pin=MASTER) if yes is None else dict(pin=MASTER, accept_older=yes))
             self.assertEqual((response.status_code, response.json), (409, ASKED))
         # Who does not have the passphrase is told nothing about the file.
-        response = self.call("pin/verify", dict(pin=NEXT, accept_older=True))
+        response = self.call("pin/verify", dict(pin=NEXT, accept_older=OLDER))
         self.assertEqual((response.status_code, response.json), (403, dict(ok=False, error="Incorrect passphrase.")))
         self.assertEqual(self.path.read_bytes(), older)
-        token = self.call("pin/verify", dict(pin=MASTER, accept_older=True)).json["token"]
+        token = self.call("pin/verify", dict(pin=MASTER, accept_older=OLDER)).json["token"]
 ```
 
 Replace
@@ -1699,8 +1900,9 @@ with
         response = self.call("file/read", read, token)
         self.assertEqual((response.status_code, response.json), (409, ASKED))
         self.assertEqual(self.call("generate", {}, token).status_code, 200)  # the session goes on
-        self.assertEqual(self.call("file/read", dict(read, pin=MASTER, accept_older=True), token).status_code, 403)
-        response = self.call("file/read", dict(read, accept_older=True), token)
+        self.assertEqual(self.call("file/read", dict(read, pin=MASTER, accept_older=OLDER), token).status_code, 403)
+        self.assertEqual(self.call("file/read", dict(read, accept_older=True), token).json, ASKED)
+        response = self.call("file/read", dict(read, accept_older=OLDER), token)
         self.assertEqual((response.status_code, [json.loads(e) for e in response.json["entries"]]), (200, [OTHER]))
         self.assertEqual(other.read_bytes(), older)
         self.assertEqual(self.call("file/read", read, token).status_code, 200)  # the newest now: nothing is asked
@@ -1722,7 +1924,7 @@ with
         self.assertEqual(self.call("generate", {}, token).status_code, 200)  # the session goes on
         # Open File is where the person looks at the file and decides. After that the change goes through.
         web.sessions.access(token, store.profile_id()).selected_file = str(self.path)
-        taken = dict(path=str(self.path), pin=MASTER, accept_older=True)
+        taken = dict(path=str(self.path), pin=MASTER, accept_older=OLDER)
         self.assertEqual(self.call("file/read", taken, token).status_code, 200)
         plan = self.call("pin/plan", change, token).json["vaults"]
         self.assertEqual(self.call("pin/change", dict(change, vaults=plan), token).status_code, 200)
@@ -1747,6 +1949,50 @@ with
         with self.assertRaises(vaults.NotNewest):  # opened by itself, the file left behind is still what it is
             store.open_file(str(self.path), new)
 
+    def left_behind(self, suspected):
+        """A vault moved by copying and then left for a third one, and a change of passphrase over the three.
+
+        Returns a session under the new passphrase and the copy that went on. The first file stays behind.
+        """
+        token = self.setup_vault()
+        self.call("pin/confirm", dict(pin=MASTER), token)
+        moved = self.home / "moved.vault"
+        moved.write_bytes(self.path.read_bytes())
+        self.assertEqual(self.call("path", dict(path=str(moved), current=MASTER), token).status_code, 200)
+        self.assertEqual(self.call("save", ITEM, token).status_code, 200)
+        self.assertEqual(self.call("path", dict(path=str(self.second), current=MASTER), token).status_code, 200)
+        change = dict(current=MASTER, pin=NEXT, suspected=suspected)
+        plan = self.call("pin/plan", change, token).json["vaults"]
+        self.assertEqual([(Path(row["path"]).name, row["count"]) for row in plan],
+                         [("secondary.vault", 0), ("moved.vault", 1), ("active.vault", 0)])
+        self.assertEqual(self.call("pin/change", dict(change, vaults=plan), token).status_code, 200)
+        token = self.call("pin/verify", dict(pin=NEXT)).json["token"]
+        self.call("pin/confirm", dict(pin=NEXT), token)
+        return token, moved
+
+    def read(self, token, path):
+        web.sessions.access(token, store.profile_id()).selected_file = str(path)
+        return self.call("file/read", dict(path=str(path), pin=NEXT), token)
+
+    def test_a_copy_left_registered_is_still_an_older_copy_after_a_change_of_passphrase(self):
+        # Neither file of the vault is the active one, so no unlock moves its record: the change itself does.
+        token, moved = self.left_behind(suspected=False)
+        response = self.read(token, self.path)
+        self.assertEqual((response.status_code, response.json["older"]),
+                         (409, "This file is save 2 of the vault. The last one this computer opened was save 3. "
+                               "Anything saved after save 2 is not in this file."))
+        response = self.read(token, moved)
+        self.assertEqual((response.status_code, [json.loads(e) for e in response.json["entries"]]), (200, [ITEM]))
+
+    def test_with_a_new_key_the_complete_file_is_not_reported_as_the_old_one(self):
+        token, moved = self.left_behind(suspected=True)
+        response = self.read(token, self.path)
+        self.assertEqual((response.status_code, response.json["older"]),
+                         (409, "This file comes from before the key of the vault was last replaced, or from another "
+                               "copy of the vault. Anything saved since then is not in this file."))
+        response = self.read(token, moved)
+        self.assertEqual((response.status_code, [json.loads(e) for e in response.json["entries"]]), (200, [ITEM]))
+
     def test_the_path_moves_to_an_older_copy_of_the_vault_once_the_person_has_looked_at_it(self):
         token = self.setup_vault()
         self.call("pin/confirm", dict(pin=MASTER), token)
@@ -1761,7 +2007,7 @@ with
         web.sessions.access(token, store.profile_id()).selected_file = str(copy)
         read = dict(path=str(copy), pin=MASTER)
         self.assertEqual(self.call("file/read", read, token).json, ASKED)
-        self.assertEqual(self.call("file/read", dict(read, accept_older=True), token).status_code, 200)
+        self.assertEqual(self.call("file/read", dict(read, accept_older=OLDER), token).status_code, 200)
         self.assertEqual(self.call("pin/confirm", dict(pin=MASTER), token).status_code, 200)
         response = self.call("path", move, token)
         self.assertEqual((response.status_code, response.json["path"]), (200, str(copy)))
@@ -1786,7 +2032,7 @@ with
         self.assertEqual((response.status_code, response.json), (409, ASKED))
         self.assertTrue(self.call("pin/status").json["has_pin"])
         self.assertEqual(self.call("pin/verify", dict(pin=MASTER)).status_code, 409)
-        token = self.call("pin/verify", dict(pin=MASTER, accept_older=True)).json["token"]
+        token = self.call("pin/verify", dict(pin=MASTER, accept_older=OLDER)).json["token"]
         self.call("pin/confirm", dict(pin=MASTER), token)
         self.assertEqual([json.loads(e) for e in self.call("passwords", token=token).json["entries"]], [ITEM])
         self.assertEqual(self.path.read_bytes(), older)
@@ -1795,13 +2041,32 @@ with
 - [ ] **Step 8: Run the suite**
 
 Run: `python -W error -m unittest discover -s tests -v`
-Expected: 209 tests, OK.
+Expected: 216 tests, OK.
 
 - [ ] **Step 9: Commit**
 
 ```bash
 git add src/vaults.py src/password_utils.py src/web_app.py src/cli.py tests/test_vaults.py tests/test_security.py
 git commit -m "Ask the record wherever a vault file is opened, and take an older copy only on a plain yes" -m "Unlocking, Open File, a change of passphrase or of path and first set-up used to take whatever file was there, and a second tab could write over what the first one saved. Now the module that opens vault files asks the record each time. A file that is older is refused with the reason, a session that meets one locks, and the person's yes makes that copy the newest. A file left registered after its vault was moved by copying does not stop a change of passphrase, and a record that cannot be written does not fail a save. The page does not ask yet: it shows the refusal."
+```
+
+**Amended after the review of this task.** The first commit of the task, `61f3c1d`, was made from this plan as it stood then: 26 tests of the module, 209 in the suite. Its review found one thing that matters and four small ones, and all five are changed. The files above are given as they stand after the change, and so are the numbers.
+
+- A copy that a change of passphrase lets through is rewritten together with the newest file of its vault, and the record stayed where it was. After the change it could no longer tell the two apart: the copy opened without a question, and with a new key the complete file was reported as the old one. "The next unlock moves the record" holds for the active vault only, and the reviewer reproduced it with three registered files where neither file of the vault is active. Now `Review.written()` moves the record once the change is in the files.
+- The yes was the JSON value `true`, so it took whatever file was there when it arrived. Now it is the reason that was given, handed back.
+- A change of path recorded the file it points to before the settings were written. Now it compares with `vaults.confirm`, and the unlock that follows records.
+- Whether a record is begun again hung on comparing a sentence (`why == UNREADABLE`). Now it is the very object (`why is UNREADABLE`).
+- In `_review` a loop variable named `seen` hid the module of that name. It is renamed.
+
+The change is the second commit of the task:
+
+- [ ] **Step 10: Move the record when a change is written, and tie the yes to its reason**
+
+Put the six files in place as Steps 1, 3, 5, 6 and 7 give them, and run the commands of Steps 4 and 8.
+
+```bash
+git add src/vaults.py src/password_utils.py src/web_app.py src/cli.py tests/test_vaults.py tests/test_security.py
+git commit -m "Move the record when a change of passphrase is written, and tie the yes to its reason" -m "A copy left registered after its vault was moved is let through a change of passphrase beside the newest file of its vault, and both are rewritten. The record stayed where it was, so after the change it could not tell the two apart: the copy opened without a question and, with a new key, the complete file was reported as the old one. Now the record follows the newest file of each vault to what it became, once the change is in the files. The yes to an older copy is the reason that was given, handed back, so it cannot take a file that changed while the question stood. And a change of path compares the file it points to and leaves the record alone until the settings are written."
 ```
 
 ---
@@ -1812,10 +2077,10 @@ git commit -m "Ask the record wherever a vault file is opened, and take an older
 - Modify: `web/index.html`, `web/app.js`, `tests/browser_native.py`, `README.md`
 
 **Interfaces:**
-- Consumes: the `409` answer with `older`, and `accept_older` (Task 2).
+- Consumes: the `409` answer with `older`, and `accept_older`, which takes that text back as the yes (Task 2).
 - Produces: the dialog `#olderModal` with `#olderText`, `#olderRefuse` (**Do not open**) and `#olderAccept` (**Use this copy anyway**); `askOlder(why)`, which resolves `true` only on a yes, and `false` on a no and when the page locks.
 
-The page shows the reason that the server sends and adds no words of its own. After a no, the unlock dialog says `Not opened.` and its field is empty; **Open File** says the same in the message line. The passphrase is held only while the question stands.
+The page shows the reason that the server sends and adds no words of its own. The yes it sends is that reason. If the server answers with another one, because the file changed while the question stood, the page asks again. After a no, the unlock dialog says `Not opened.` and its field is empty; **Open File** says the same in the message line. The passphrase is held only while the question stands.
 
 - [ ] **Step 1: The dialog**
 
@@ -1892,9 +2157,13 @@ with
       // The passphrase opens an older copy. The profile exists by now, even when setup is what
       // found the file, so the answer goes to the unlock route either way.
       if (firstRun) leaveFirstRun();
-      data = await askOlder(data.older)
-        ? await post('/pin/verify', { pin: pinInput.value, accept_older: true })
-        : { error: 'Not opened.' };
+      // The yes is the reason that was shown, sent back. If the file has changed meanwhile, the
+      // server answers with the reason it has now and the person is asked again.
+      while (data.older) {
+        data = await askOlder(data.older)
+          ? await post('/pin/verify', { pin: pinInput.value, accept_older: data.older })
+          : { error: 'Not opened.' };
+      }
       if (!data.ok) pinInput.value = '';
     }
 ```
@@ -1977,10 +2246,14 @@ with
     const data = await requestFilePassphrase().then(async pin => {
       if (!pin) return false;
       const read = { path: browseData.path, pin };
-      const answer = await post('/file/read', read);
-      if (!answer.older) return answer;
-      if (await askOlder(answer.older)) return post('/file/read', { ...read, accept_older: true });
-      return pinVerified && { error: 'Not opened.' };
+      let answer = await post('/file/read', read);
+      // The yes is the reason that was shown, sent back: as at unlock, a file that has changed
+      // meanwhile is asked about again.
+      while (answer.older) {
+        if (!(await askOlder(answer.older))) return pinVerified && { error: 'Not opened.' };
+        answer = await post('/file/read', { ...read, accept_older: answer.older });
+      }
+      return answer;
     });
 ```
 
@@ -2077,10 +2350,10 @@ It drives a packaged migration, a multiline edit, rotation of two working vaults
 - [ ] **Step 4: Run the suite, and the packaged check where it can run**
 
 Run: `python -W error -m unittest discover -s tests -v`
-Expected: 209 tests, OK.
+Expected: 216 tests, OK.
 
 Run, where Chromium and the package index can be reached: `python tests/run_native.py --browser`
-Expected: the copy's suite, 168 tests, OK; then `PASS: packaged UI migration, exact edit, two vaults, tab revocation, restart and an older copy` and `PASS: source, interrupted migration, restore and packaged restart on <system>`. On pull request 1 the job `Packaged app on windows-latest` prints the same, and so does `Packaged app on macos-latest` until Task 5.
+Expected: the copy's suite, 175 tests, OK; then `PASS: packaged UI migration, exact edit, two vaults, tab revocation, restart and an older copy` and `PASS: source, interrupted migration, restore and packaged restart on <system>`. On pull request 1 the job `Packaged app on windows-latest` prints the same, and so does `Packaged app on macos-latest` until Task 5.
 
 - [ ] **Step 5: Commit**
 
@@ -2164,7 +2437,7 @@ Replace
 with
 
 ```text
-- An older copy of the vault, in five cases. The record of the newest file is kept on this computer, beside the settings: whoever can write both the vault and that record can put both back together, and nothing will tell. A computer that has never opened the vault, or whose record was deleted, takes the first file it is shown. A file written on another computer from an older copy passes when its save number is not lower than the one recorded here: the record compares numbers, and does not know which file each one came from. When the record cannot be written, the app goes on working and the record stays behind the file until it can be written again: in between, it tells less. And once you choose **Use this copy anyway**, that copy is the newest for this computer.
+- An older copy of the vault, in five cases. The record of the newest file is kept on this computer, beside the settings: whoever can write both the vault and that record can put both back together, and nothing will tell. A computer that has never opened the vault, or whose record was deleted, takes the first file it is shown. A file written on another computer from an older copy passes when its save number is not lower than the one recorded here: the record compares numbers, and does not know which file each one came from. When the record cannot be written, or the program stops between the files of a change of passphrase and the record, the record stays behind the files until they are opened again: in between, it tells less. And once you choose **Use this copy anyway**, that copy is the newest for this computer.
 ```
 
 - [ ] **Step 3: The design**
@@ -2192,7 +2465,7 @@ with
 - [ ] **Step 4: Run the suite**
 
 Run: `python -W error -m unittest discover -s tests -v`
-Expected: 209 tests, OK.
+Expected: 216 tests, OK.
 
 - [ ] **Step 5: Commit**
 
@@ -2364,7 +2637,7 @@ Run: `python -m unittest discover -s tests -p "test_workflows.py" -v`
 Expected: 5 tests, OK. If `test_the_checks_change_only_on_purpose` fails, `ci.yml` is not the file given here. Find the difference. Do not set the digest to the one the message offers.
 
 Run: `python -W error -m unittest discover -s tests -v`
-Expected: 209 tests, OK.
+Expected: 216 tests, OK.
 
 - [ ] **Step 4: Commit**
 
