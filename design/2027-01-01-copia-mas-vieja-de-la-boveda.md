@@ -262,8 +262,9 @@ precisadas aquí. Lo que sigue corrige, donde difiere, lo escrito más arriba.
 
 La revisión de toda la rama no encontró ninguna forma de abrir, reescribir o
 dar por más nueva una copia más vieja sin la frase y sin un sí. Señaló cuatro
-puntos, que se corrigieron, y uno cuya solución de fondo queda para decisión
-del dueño. Lo que sigue corrige, donde difiere, lo escrito más arriba.
+puntos: tres se corrigieron y del cuarto, que ahora explican los documentos, la
+solución de fondo queda para decisión del dueño. Lo que sigue corrige, donde
+difiere, lo escrito más arriba.
 
 - **Un sí vale para la bóveda, no para un archivo.** La memoria guarda una sola
   marca por bóveda. Por eso un sí en **Open File** a una copia de la bóveda en
@@ -271,11 +272,12 @@ del dueño. Lo que sigue corrige, donde difiere, lo escrito más arriba.
   vuelve a cargar o a guardar el archivo en uso. Mientras tanto, también en el
   siguiente desbloqueo, una copia más vieja de ese archivo abre sin pregunta si
   no es más vieja que la copia que se miró. La frase pedida de nuevo dentro de
-  una sesión no cierra ese hueco: compara y no mueve nada. Después, la copia que se miró vuelve a ser una copia más vieja: al
-  abrirla, la aplicación pregunta otra vez, y una sesión que todavía la muestra
-  se bloquea al tocarla. El README y la política de seguridad lo dicen, y dicen
-  qué hacer: después de mirar un respaldo, pulsar **Load Passwords** antes de
-  cerrar la aplicación. Una prueba fija las dos consecuencias.
+  una sesión no cierra ese hueco: compara y no mueve nada. Después, la copia
+  que se miró vuelve a ser una copia más vieja: al abrirla, la aplicación
+  pregunta otra vez, y una sesión que todavía la muestra se bloquea al tocarla.
+  El README y la política de seguridad lo dicen, y dicen qué hacer: después de
+  mirar un respaldo, pulsar **Load Passwords** antes de que la página se
+  bloquee o de cerrar la aplicación. Una prueba fija las dos consecuencias.
 - **Queda para el dueño: mirar una copia sin tomarla.** La solución de fondo es
   que un sí en **Open File** muestre el archivo y no mueva la memoria. Necesita
   una segunda regla en la sesión y una pregunta propia en **Change Path**, así
@@ -290,7 +292,10 @@ del dueño. Lo que sigue corrige, donde difiere, lo escrito más arriba.
   una prueba lo fija.
 - **La actualización junto a una copia más vieja.** El rechazo ya no señala
   **Open File**, que un perfil sin actualizar no puede alcanzar porque no tiene
-  sesión. Dice que se repongan los ajustes y la bóveda desde el mismo respaldo.
+  sesión. Dice que primero se guarde en otro lugar una copia de la bóveda y de
+  los ajustes, porque esa bóveda puede tener más que cualquier respaldo, y que
+  después se repongan los ajustes y la bóveda desde el mismo respaldo, el más
+  reciente que haya.
 - **La pregunta, antes de una sesión, tiene límite de tiempo.** Son los 30
   segundos sin actividad que ya tenía el diálogo de actualización. Después la
   página se bloquea, lo que responde que no y borra el campo de la frase.
