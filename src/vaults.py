@@ -152,6 +152,10 @@ class Review:
     newest file in the same review. A vault moved by copying leaves such a file registered, and
     nothing of that vault is missing from what the change rewrites.
 
+    Whether a copy is let through is known only after the last file. So the review keeps the bytes
+    each file becomes and hands them out in `settle`, which is also what refuses: nobody can write
+    a file of a review that was not settled.
+
     The review remembers nothing. When the change is in the files, `written` moves the record on to
     what the newest file of each vault became. The copy that was let through has been rewritten as
     well, and from then on only the record tells the two apart.
@@ -162,6 +166,7 @@ class Review:
         self._older = {}  # vault id -> (path, why) of the first older copy met
         self._newest = {}  # vault id -> the header of the newest file met
         self._becomes = {}  # vault id -> the header of what that file is rewritten into
+        self._rewritten = []  # the bytes each file becomes, in the order the files were given
 
     def _opened(self, path, data, passphrase):
         """The file opened, and whether it is the newest of its vault met so far."""
@@ -184,7 +189,7 @@ class Review:
         return len(vault.decode(data, passphrase, migrate=legacy))
 
     def successor(self, path, data, current, new, *, rotate=False, legacy=False):
-        """The entry count and the bytes the file becomes under a new passphrase."""
+        """How many entries the file holds. What it becomes under the new passphrase is kept for `settle`."""
         if data.startswith(layout.PREFIX):
             opened, newest = self._opened(path, data, current)
             rewrite = codec.rotate if rotate else codec.change_passphrase
@@ -192,18 +197,23 @@ class Review:
             if newest:
                 # Opened with its new passphrase first, like every header the record is given.
                 self._becomes[opened.header.vault_id] = codec.open_with_passphrase(encoded, new).header
-            return len(opened.entries), encoded
-        records = vault.decode(data, current, migrate=legacy)
-        return len(records), fresh(records, new)
+            count = len(opened.entries)
+        else:
+            records = vault.decode(data, current, migrate=legacy)
+            count, encoded = len(records), fresh(records, new)
+        self._rewritten.append(encoded)
+        return count
 
     def settle(self):
-        """Raise `NotNewest` for an older copy whose vault has no newest file in this review.
+        """The bytes each file becomes, in the order the files were given. Call it after the last file.
 
-        Call it after the last file and before anything is written.
+        Raises `NotNewest` for an older copy whose vault has no newest file in this review, and then
+        hands out nothing. A review that only counted has nothing to hand out.
         """
         for vault_id, (path, why) in self._older.items():
             if vault_id not in self._newest:
                 raise NotNewest(why, path)
+        return list(self._rewritten)
 
     def written(self):
         """Move the record on to what the newest file of each vault became.

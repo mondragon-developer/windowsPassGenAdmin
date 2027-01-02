@@ -56,10 +56,11 @@ class Files(unittest.TestCase):
         return answer
 
     def successor(self, data, current, new, **options):
+        """What a review of this one file answers, and the bytes it hands out for it."""
         review = vaults.Review(self.memory)
-        answer = review.successor(self.path, data, current, new, **options)
-        review.settle()
-        return answer
+        count = review.successor(self.path, data, current, new, **options)
+        [encoded] = review.settle()
+        return count, encoded
 
     def assert_locked(self, held):
         before = self.path.read_bytes(), held.header
@@ -309,9 +310,9 @@ class Files(unittest.TestCase):
 
         def review(files, **options):
             review = vaults.Review(self.memory)
-            answers = [review.successor(f"file {number}", data, MASTER, NEXT, **options)[0]
+            answers = [review.successor(f"file {number}", data, MASTER, NEXT, **options)
                        for number, data in enumerate(files, 1)]
-            review.settle()
+            self.assertEqual(len(review.settle()), len(files))
             return answers
 
         for rotate in (False, True):
@@ -331,10 +332,10 @@ class Files(unittest.TestCase):
         self.add()  # and the vault itself goes on to save 2
         review = vaults.Review(self.memory)
         files = [(left, left.read_bytes()), (self.path, self.path.read_bytes())]
-        rewritten = [review.successor(path, data, MASTER, NEXT, rotate=rotate)[1] for path, data in files]
-        review.settle()
+        for path, data in files:
+            review.successor(path, data, MASTER, NEXT, rotate=rotate)
         record = self.memory.path.read_bytes()
-        for (path, _), data in zip(files, rewritten):
+        for (path, _), data in zip(files, review.settle(), strict=True):
             path.write_bytes(data)
         self.assertEqual(self.memory.path.read_bytes(), record)  # the review itself moved nothing
         review.written()
@@ -370,8 +371,9 @@ class Files(unittest.TestCase):
         for number, (files, rotate, winner) in enumerate(cases):
             memory = seen.Memory(self.path.with_name(f"unknown-{number}.json"))  # a computer that knows no vault
             review = vaults.Review(memory)
-            rewritten = [review.successor("a file", data, MASTER, NEXT, rotate=rotate)[1] for data in files]
-            review.settle()
+            for data in files:
+                review.successor("a file", data, MASTER, NEXT, rotate=rotate)
+            rewritten = review.settle()
             self.assertFalse(memory.path.exists())
             review.written()
             became = codec.open_with_passphrase(rewritten[winner], NEXT).header
@@ -381,8 +383,8 @@ class Files(unittest.TestCase):
         record = self.memory.path.read_bytes()
         review = vaults.Review(self.memory)
         self.assertEqual(review.count(self.path, self.path.read_bytes(), MASTER), 1)
-        review.settle()
-        review.written()  # a plan counts and rewrites nothing: there is nothing to follow
+        self.assertEqual(review.settle(), [])  # a plan counts and rewrites nothing
+        review.written()  # so there is nothing to follow
         self.assertEqual(self.memory.path.read_bytes(), record)
         review = vaults.Review(self.memory)
         review.successor(self.path, self.path.read_bytes(), MASTER, NEXT)

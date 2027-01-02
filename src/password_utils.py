@@ -227,8 +227,8 @@ def set_password_file_path(path, persist=True, create_dirs=False, *, pin=None, p
                         or data is None or Path(target) in map(Path, managed)):
                     raise VaultError("Select an existing, separate vault file and enter its previous phrase.")
                 review = vaults.Review(_memory())
-                _, encoded = review.successor(target, data, previous, pin)
-                review.settle()
+                review.successor(target, data, previous, pin)
+                [encoded] = review.settle()
                 if vault.contents(target) != data:
                     raise VaultError("Vault changed. Try again.")
                 vault.atomic_write(target, encoded)
@@ -386,10 +386,11 @@ def set_pin(pin, persist=True):
 
 
 def _review(values, current, action):
-    """Run `action` on every registered vault. Returns the review and its (path, revision, result) rows.
+    """Run `action` on every registered vault.
 
-    Nothing is written. An older copy among the vaults is refused, unless the newest file of the same
-    vault is among them too.
+    Returns the review, its (path, revision, count) rows and, when the action rewrites, the bytes
+    each file becomes, in the order of the rows. Nothing is written. An older copy among the vaults
+    is refused, unless the newest file of the same vault is among them too.
     """
     is_current = _is_current(values)
     if not is_current and not verify_pin(current):
@@ -414,13 +415,12 @@ def _review(values, current, action):
         except vault4.PassphraseRefused:
             raise VaultError("Incorrect current passphrase.") from None
         reviewed.append((path, rotation.digest(data), result))
-    review.settle()
-    return review, reviewed
+    return review, reviewed, review.settle()
 
 
 def change_plan(current):
     with transaction():
-        _, reviewed = _review(_read_env_file(), current, lambda review, path, data, legacy: review.count(
+        _, reviewed, _ = _review(_read_env_file(), current, lambda review, path, data, legacy: review.count(
             path, data, current, legacy=legacy))
         return [dict(path=path, count=count, revision=revision) for path, revision, count in reviewed]
 
@@ -433,12 +433,12 @@ def change_pin(current, new, *, expected=None, rotate=False):
     _require_strong(new)
     with transaction():
         values = _read_env_file()
-        review, reviewed = _review(values, current, lambda review, path, data, legacy: review.successor(
+        review, reviewed, rewritten = _review(values, current, lambda review, path, data, legacy: review.successor(
             path, data, current, new, rotate=rotate, legacy=legacy))
-        rows = [dict(path=path, count=count, revision=revision) for path, revision, (count, _) in reviewed]
+        rows = [dict(path=path, count=count, revision=revision) for path, revision, count in reviewed]
         if expected is not None and expected != rows:
             raise VaultError("Vault list or contents changed. Review the files again.")
-        outputs = [(path, revision, encoded) for path, revision, (_, encoded) in reviewed]
+        outputs = [(path, revision, encoded) for (path, revision, _), encoded in zip(reviewed, rewritten, strict=True)]
         path, old_digest, encoded = outputs[0]
         upgrade = not _is_current(values)
         if upgrade:
