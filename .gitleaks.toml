@@ -1,0 +1,18 @@
+# What the secret scanner of the Checks workflow reads.
+# The default rules of the pinned gitleaks release apply. An entry below only takes something out,
+# and says why. A path is matched as a regular expression against the path inside the repository.
+title = "SecurePass"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Keys, passphrases and passwords published on purpose: the shared test vectors of the VAULT4 format"
+paths = ['''^tests/vectors/vault4\.json$''']
+
+[[allowlists]]
+description = "The constant SERVER_AUTH_KAT in the test that checks it and in the plan that quotes that test: the known answer of the server-authentication derivation for the published key 00..1f"
+condition = "AND"
+paths = ['''^tests/test_vault4\.py$''', '''^design/plans/2026-12-30-phase-1a-vault4-codec\.md$''']
+regexTarget = "match"
+regexes = ['''^SERVER_AUTH_KAT = "[0-9a-f]{64}"$''']

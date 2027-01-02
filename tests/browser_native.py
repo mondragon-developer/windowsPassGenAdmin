@@ -33,10 +33,14 @@ def reveal(tab, phrase):
     expect(tab.locator(".password-value").last).to_be_visible()
 
 
-def change(tab, current, new, files):
+def change(tab, current, new, files, suspected=None):
     tab.fill("#currentPinInput", current)
     tab.fill("#newPinInput", new)
     tab.fill("#repeatPinInput", new)
+    if suspected is None:  # an upgrade replaces every key anyway, so it does not ask
+        assert tab.locator("#suspectedChoice").is_hidden()
+    else:
+        tab.check("#suspectedYes" if suspected else "#suspectedNo")
     tab.click("#changePinSubmit")
     rows = tab.locator("#vaultPlan li")
     expect(rows).to_have_count(len(files))
@@ -50,7 +54,8 @@ def check_locked(tab):
     expect(tab.locator("#pinModal")).to_be_visible(timeout=5000)
     assert tab.locator(".password-value").count() == 0
     assert tab.locator("#editEntryModal").is_hidden()
-    for field in ("#editPassword", "#site", "#editSite", "#generated", "#newPinInput", "#currentPinInput"):
+    for field in ("#editPassword", "#site", "#editSite", "#generated", "#newPinInput", "#currentPinInput",
+                  "#pathCurrent"):
         assert tab.input_value(field) == ""
     assert "second line" not in tab.content()
 
@@ -86,6 +91,53 @@ def check_foreground_validation(page):
     expect(page.locator(".password-value").last).to_be_visible()
 
 
+def older_copy(browser, path, phrase):
+    """The page says why an older copy is not opened, and opens it only when the person says so."""
+    tab = browser.new_page()
+    unlock(tab, phrase)
+    older = Path(path).read_bytes()
+    tab.fill("#site", "later.invalid")
+    tab.fill("#username", "test")
+    tab.click("#pasteCustom")
+    tab.fill("#generated", "saved after the copy")
+    tab.click("#save")
+    expect(tab.locator("#generated")).to_have_value("")
+    Path(path).write_bytes(older)
+    # Nobody answers. The passphrase waits behind the question no longer than an upgrade may wait.
+    tab.goto(URL)
+    expect(tab.locator("#pinSubmit")).to_be_enabled()
+    tab.fill("#pinInput", phrase)
+    tab.click("#pinSubmit")
+    expect(tab.locator("#olderModal")).to_be_visible()
+    tab.wait_for_timeout(5000)
+    expect(tab.locator("#olderModal")).to_be_visible()  # there is time to read it
+    expect(tab.locator("#olderModal")).to_be_hidden(timeout=40000)
+    expect(tab.locator("#pinMessage")).to_have_text("Locked. Enter your master passphrase.")
+    expect(tab.locator("#pinError")).to_have_text("Not opened.")
+    assert tab.input_value("#pinInput") == ""
+    assert Path(path).read_bytes() == older
+    for button, shown in (("#olderRefuse", "Not opened."), ("#olderAccept", None)):
+        tab.goto(URL)
+        expect(tab.locator("#pinSubmit")).to_be_enabled()
+        tab.fill("#pinInput", phrase)
+        tab.click("#pinSubmit")
+        expect(tab.locator("#olderModal")).to_be_visible()
+        expect(tab.locator("#olderText")).to_contain_text("The last one this computer opened was save")
+        assert tab.locator("main").get_attribute("inert") is not None  # nothing is unlocked while the question stands
+        tab.click(button)
+        expect(tab.locator("#olderModal")).to_be_hidden()
+        if shown:
+            expect(tab.locator("#pinModal")).to_be_visible()
+            expect(tab.locator("#pinError")).to_have_text(shown)
+            expect(tab.locator("#pinInput")).to_be_focused()
+            assert tab.input_value("#pinInput") == ""
+    expect(tab.locator("#pinModal")).to_be_hidden()
+    reveal(tab, phrase)
+    assert "later.invalid" not in tab.content()
+    assert Path(path).read_bytes() == older
+    tab.close()
+
+
 def exercise(browser, home, first):
     errors = []
     ctx = browser.new_context(permissions=[], viewport={"width": 1420, "height": 960})
@@ -98,6 +150,7 @@ def exercise(browser, home, first):
     confirm(a, NEW)
     second = home / "secondary.vault"
     a.fill("#newPath", str(second))
+    a.fill("#pathCurrent", NEW)
     a.click("#changePathSubmit")
     expect(a.locator("#changePathModal")).to_be_hidden()
     a.fill("#site", "sample.invalid")
@@ -129,7 +182,7 @@ def exercise(browser, home, first):
         tab.fill("#editPassword", "unsaved synthetic data")
     a.bring_to_front()
     a.click("#changePinBtn")
-    change(a, NEW, FINAL, [(second, 1), (first, len(RECORDS))])
+    change(a, NEW, FINAL, [(second, 1), (first, len(RECORDS))], suspected=True)
     for tab in (b, c):
         tab.bring_to_front()
         check_locked(tab)
@@ -147,7 +200,6 @@ def main():
         print("Test browser", browser.version, flush=True)
         with launch(binary, home):
             exercise(browser, home, first)
-        browser.close()
         with launch(binary, home):
             api("pin/verify", {"pin": NEW}, expected=403)
             token = api("pin/verify", {"pin": FINAL})["token"]
@@ -155,10 +207,12 @@ def main():
             data = api("passwords", token=token)
             assert [json.loads(row) for row in data["entries"]] == [
                 dict(site="changed.invalid", username="test", password=CUSTOM)]
-            api("path", {"path": str(first)}, token)
+            api("path", {"path": str(first), "current": FINAL}, token)
             restored = api("passwords", token=token)
             assert [json.loads(row) for row in restored["entries"]] == RECORDS
-    print("PASS: packaged UI migration, exact edit, two vaults, tab revocation and restart")
+            older_copy(browser, first, FINAL)
+        browser.close()
+    print("PASS: packaged UI migration, exact edit, two vaults, tab revocation, restart and an older copy")
 
 
 if __name__ == "__main__":

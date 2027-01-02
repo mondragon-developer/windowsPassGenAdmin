@@ -16,6 +16,9 @@ INPUTS = [
     "web/app.js", "web/index.html", "web/styles.css", "web/icon.png", "web/icon.ico",
     "tests/browser_native.py", "tests/browser.txt",
     "tests/test_migration.py", "tests/test_security.py", "tests/packaged_migration.py",
+    "src/vault4/__init__.py", "src/vault4/keys.py", "src/vault4/entries.py", "src/vault4/layout.py",
+    "src/vault4/codec.py", "tests/test_vault4.py", "tests/test_vault4_vectors.py", "tests/vault4_vectors.py",
+    "tests/vectors/vault4.json", "src/vaults.py", "tests/test_vaults.py", "src/seen.py", "tests/test_seen.py",
 ]
 
 

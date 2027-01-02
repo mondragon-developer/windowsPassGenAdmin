@@ -8,7 +8,7 @@ from time import monotonic
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src import password_utils as store
+from src import password_utils as store, vaults
 from src.sessions import IDLE
 
 
@@ -19,33 +19,66 @@ def new_passphrase():
     return pin
 
 
+def open_active(secret):
+    """The key of the active vault. An older copy is opened only after the person was told and says so.
+
+    The yes is for the reason that was printed. If the file has another by then, that one is printed
+    and the question is asked again.
+    """
+    yes = None
+    while True:
+        try:
+            return store.unlock(secret, accept_older=yes)
+        except vaults.NotNewest as older:
+            print(older.why)
+            answer = input('Type "use this copy" to open it anyway, or press Enter to leave it: ')
+            if answer.strip().lower() != "use this copy":
+                raise store.VaultError("Not opened.") from None
+            yes = older.why
+
+
+def upgrade(secret):
+    print("Upgrade required. Back up your vault and settings securely first.")
+    plan = store.change_plan(secret)
+    for item in plan:
+        print("Source", item["path"], "Records", item["count"])
+    if input("Re-encrypt the listed vaults including old records? (y/N) ").lower() != "y":
+        return None
+    new = new_passphrase()
+    store.change_pin(secret, new, expected=plan)
+    return open_active(new)
+
+
 def unlock():
+    """The key of the active vault. The passphrase is not kept."""
     if not store.has_pin():
         secret = new_passphrase()
         store.set_pin(secret)
-        return secret
+        return upgrade(secret) if store.requires_upgrade(secret) else open_active(secret)
     for attempt in range(3):
         secret = getpass("Master passphrase or previous PIN: ")
-        if store.verify_pin(secret):
-            if store.requires_upgrade(secret):
-                print("Upgrade required. Back up your vault and settings securely first.")
-                plan = store.change_plan(secret)
-                for item in plan:
-                    print("Source", item["path"], "Records", item["count"])
-                if input("Re-encrypt the active vault including old records? (y/N) ").lower() != "y":
-                    return None
-                new = new_passphrase()
-                store.change_pin(secret, new, expected=plan)
-                return new
-            return secret
+        if store.requires_upgrade(secret):
+            if store.verify_pin(secret):
+                return upgrade(secret)
+        else:
+            held = open_active(secret)
+            if held is not None:
+                return held
         print("Incorrect passphrase.")
     return None
 
 
+def change_path(path):
+    secret = getpass("Master passphrase: ")
+    with store.transaction():
+        print("Save path:", store.set_password_file_path(path, pin=secret))
+        return open_active(secret)
+
+
 def run():
     print("SECUREPASS - Offline Password Manager")
-    secret = unlock()
-    if not secret:
+    held = unlock()
+    if held is None:
         return
 
     def prompt(question):
@@ -71,15 +104,13 @@ def run():
             print("Generated:", password)
             if prompt("Save encrypted? (y/N) ").lower() == "y":
                 with store.transaction():
-                    if not store.verify_pin(secret) or store.requires_upgrade(secret):
-                        raise store.VaultError("Profile changed. Unlock again.")
-                    store.save_password(site, username, password, store.get_password_file_path(), secret)
+                    store.save_password(site, username, password, store.get_password_file_path(), held)
                 print("Password saved.")
         elif choice == "2":
             print(store.get_password_file_path())
         elif choice == "3":
             path = prompt("New absolute vault path inside your home: ")
-            print("Save path:", store.set_password_file_path(path, pin=secret))
+            held = change_path(path)
 
 
 def main():
