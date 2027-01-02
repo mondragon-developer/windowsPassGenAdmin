@@ -262,8 +262,9 @@ class Storage(Profile):
         for use in (lambda: store.change_plan(MASTER), lambda: store.change_pin(MASTER, NEXT)):
             with self.assertRaises(store.VaultError) as refused:
                 use()
-            self.assertEqual(str(refused.exception), f"{self.path}: {OLDER} Put back the settings and this vault "
-                             "from the same backup, and try again.")
+            self.assertEqual(str(refused.exception), f"{self.path}: {OLDER} First keep a copy of this vault file "
+                             "and of the settings somewhere else. Then put back the settings and the vault from the "
+                             "same backup, the most recent one you have, and try again.")
         self.assertEqual(self.path.read_bytes(), older)
 
     def test_a_change_of_path_that_fails_leaves_the_record_where_it_was(self):

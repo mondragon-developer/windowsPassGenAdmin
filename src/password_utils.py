@@ -420,9 +420,11 @@ def _review(values, current, action):
     except vaults.NotNewest as older:
         if is_current:
             raise
-        # A profile that is not upgraded gets no session, so Open File is no way for it. Name one that is.
-        raise VaultError(f"{older.path}: {older.why} Put back the settings and this vault from the same backup, "
-                         "and try again.") from None
+        # A profile that is not upgraded gets no session, so Open File is no way for it. Name one that is,
+        # and have the files that are there kept first: the vault can hold more than any backup does.
+        raise VaultError(f"{older.path}: {older.why} First keep a copy of this vault file and of the settings "
+                         "somewhere else. Then put back the settings and the vault from the same backup, the "
+                         "most recent one you have, and try again.") from None
     return review, reviewed, rewritten
 
 
