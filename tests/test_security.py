@@ -265,6 +265,43 @@ class Storage(Profile):
         store.set_password_file_path(str(newer), pin=MASTER)
         self.assertEqual(self.entries(path=newer), [ITEM])
 
+    def test_taking_in_a_file_under_its_previous_phrase_leaves_the_record_where_it_was(self):
+        store.set_pin(MASTER)
+        self.assertIsNotNone(store.unlock(MASTER))
+        detached = self.home / "detached.vault"
+        detached.write_bytes(vaults.fresh([OTHER], NEXT))
+        record = (self.home / "seen.json").read_bytes()
+        store.set_password_file_path(str(detached), pin=MASTER, previous=NEXT)
+        # The file is rewritten under the current passphrase and registered. Opening it is what takes it in.
+        self.assertEqual((self.home / "seen.json").read_bytes(), record)
+        self.assertEqual(self.entries(path=detached), [OTHER])
+        self.assertNotEqual((self.home / "seen.json").read_bytes(), record)
+
+    def test_a_yes_in_open_file_is_for_the_vault_and_not_for_one_file_of_it(self):
+        # What the README says of a copy of the vault in use that is looked at through Open File.
+        store.set_pin(MASTER)
+        held = store.unlock(MASTER)
+        backup = self.home / "backup.vault"
+        backup.write_bytes(self.path.read_bytes())  # save 1
+        saves = []
+        for site in ("one.invalid", "two.invalid", "three.invalid"):
+            store.save_password(site, "demo", "sample", str(self.path), held)
+            saves.append(self.path.read_bytes())  # saves 2, 3 and 4
+        with self.assertRaises(vaults.NotNewest) as refused:
+            store.open_file(str(backup), MASTER)
+        yes = refused.exception.why
+        looked = store.open_file(str(backup), MASTER, accept_older=yes)
+        self.assertEqual(store.read_passwords(str(backup), looked), [])
+        # Once the vault in use is read or saved again, the copy that was looked at is an older copy once more.
+        self.assertEqual(len(store.read_passwords(str(self.path), held)), 3)
+        with self.assertRaisesRegex(vaults.Locked, "Session locked"):
+            store.read_passwords(str(backup), looked)
+        # Until then the record stands at the copy: an older copy of the vault in use passes when it is not older.
+        self.assertIsNotNone(store.open_file(str(backup), MASTER, accept_older=yes))
+        self.path.write_bytes(saves[0])  # save 2 of 4
+        self.assertIsNotNone(store.unlock(MASTER))
+        self.assertEqual([entry["site"] for entry in self.entries()], ["one.invalid"])
+
     def test_a_change_whose_settings_cannot_be_written_has_moved_the_record_all_the_same(self):
         # Three registered files: the first, its copy that went on, and a third vault that is the active one.
         store.set_pin(MASTER)
@@ -932,6 +969,7 @@ class Storage(Profile):
     def test_interrupted_rotation_refuses_unexpected_contents(self):
         second = self.two_vaults()
         original = self.path.read_bytes()
+        record = (self.home / "seen.json").read_bytes()
         write = vault.atomic_write
 
         def fail(path, data):
@@ -941,6 +979,8 @@ class Storage(Profile):
 
         with patch.object(vault, "atomic_write", side_effect=fail), self.assertRaises(OSError):
             store.change_pin(MASTER, NEXT, rotate=True)
+        # One vault is in place and the other is not. The record waits for both: it never runs ahead of a file.
+        self.assertEqual((self.home / "seen.json").read_bytes(), record)
         self.assertIn(b"ROTATION=", self.config.read_bytes())
         self.assertNotIn(b"PENDING_", self.config.read_bytes())
         for path in self.home.glob(".securepass-rotation-*"):
