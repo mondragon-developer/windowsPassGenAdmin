@@ -285,6 +285,10 @@ function askOlder(why) {
     document.getElementById('olderText').textContent = why;
     document.getElementById('olderModal').classList.add('active');
     document.getElementById('olderRefuse').focus();
+    // Before a session nothing locks the page, and the passphrase that was typed waits behind this
+    // question. It gets the time an upgrade gets: 30 seconds without activity, and then the page
+    // locks, which answers no and clears the field.
+    if (!pinVerified) resetIdleTimer();
   });
 }
 
@@ -293,6 +297,8 @@ function finishOlder(result) {
   document.getElementById('olderText').textContent = '';
   const resolve = olderResolver;
   olderResolver = null;
+  // The question's own time limit ends with it. A session and an upgrade keep theirs.
+  if (!pinVerified && !upgrading) clearTimeout(idleTimer);
   if (resolve) resolve(result);
 }
 
@@ -394,7 +400,8 @@ function lockApp() {
 }
 
 function resetIdleTimer(event) {
-  if (upgrading) {
+  // An upgrade, and a question about an older copy asked before a session, wait with passphrases typed.
+  if (upgrading || (olderResolver && !pinVerified)) {
     clearTimeout(idleTimer);
     idleTimer = setTimeout(lockApp, IDLE_MS);
     return;

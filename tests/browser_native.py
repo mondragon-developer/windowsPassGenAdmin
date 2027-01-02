@@ -103,6 +103,19 @@ def older_copy(browser, path, phrase):
     tab.click("#save")
     expect(tab.locator("#generated")).to_have_value("")
     Path(path).write_bytes(older)
+    # Nobody answers. The passphrase waits behind the question no longer than an upgrade may wait.
+    tab.goto(URL)
+    expect(tab.locator("#pinSubmit")).to_be_enabled()
+    tab.fill("#pinInput", phrase)
+    tab.click("#pinSubmit")
+    expect(tab.locator("#olderModal")).to_be_visible()
+    tab.wait_for_timeout(5000)
+    expect(tab.locator("#olderModal")).to_be_visible()  # there is time to read it
+    expect(tab.locator("#olderModal")).to_be_hidden(timeout=40000)
+    expect(tab.locator("#pinMessage")).to_have_text("Locked. Enter your master passphrase.")
+    expect(tab.locator("#pinError")).to_have_text("Not opened.")
+    assert tab.input_value("#pinInput") == ""
+    assert Path(path).read_bytes() == older
     for button, shown in (("#olderRefuse", "Not opened."), ("#olderAccept", None)):
         tab.goto(URL)
         expect(tab.locator("#pinSubmit")).to_be_enabled()
