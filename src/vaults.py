@@ -104,7 +104,9 @@ def unlock(path, passphrase, memory, *, accept_older=None):
         # be read is begun again here, on the person's yes, and nowhere else.
         try:
             memory.record(opened.header, anew=why is UNREADABLE)
-        except OSError:
+        except seen.Unreadable:
+            raise  # withheld since it was compared: it says so itself, and is not begun again
+        except (OSError, VaultError):
             # Name the file that stands in the way: the person can do something about that one.
             raise VaultError("This computer's record of the vaults it has opened cannot be written, so this copy "
                              f"is not taken. Check {memory.path}.") from None

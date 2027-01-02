@@ -246,13 +246,15 @@ class Files(unittest.TestCase):
         vaults.unlock(other, MASTER, self.memory)  # the record holds another vault too
         self.older_copy()
         record = self.memory.path.read_bytes()
-        with patch.object(vault, "atomic_write", side_effect=OSError("no space left")), \
-                self.assertRaises(vault.VaultError) as refused:
-            vaults.unlock(self.path, MASTER, self.memory, accept_older=OLDER)
-        # The answer names the file that stands in the way. It is not the refusal that asks again.
-        self.assertEqual(str(refused.exception), "This computer's record of the vaults it has opened cannot be "
-                         f"written, so this copy is not taken. Check {self.memory.path}.")
-        self.assertNotIsInstance(refused.exception, vaults.NotNewest)
+        # Whether the system refuses the write or the written file does not read back, the answer names the
+        # file that stands in the way. It is not the refusal that asks again.
+        for failure in (OSError("no space left"), vault.VaultError("Could not verify the written file.")):
+            with patch.object(vault, "atomic_write", side_effect=failure), \
+                    self.assertRaises(vault.VaultError) as refused:
+                vaults.unlock(self.path, MASTER, self.memory, accept_older=OLDER)
+            self.assertEqual(str(refused.exception), "This computer's record of the vaults it has opened cannot be "
+                             f"written, so this copy is not taken. Check {self.memory.path}.")
+            self.assertNotIsInstance(refused.exception, vaults.NotNewest)
         # The record could be read when the file was compared and is withheld when the yes is to be kept:
         # it is not begun again, which would drop the other vault from it.
         read = vault.contents
