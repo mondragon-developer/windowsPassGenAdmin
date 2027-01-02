@@ -251,6 +251,21 @@ class Storage(Profile):
         self.assertTrue(store.verify_pin(MASTER))
         self.assertEqual(self.entries(), [ITEM] * 0)
 
+    def test_an_upgrade_beside_an_older_copy_names_a_way_that_such_a_profile_has(self):
+        store.set_pin(MASTER)
+        older = self.put_back()
+        # Settings from before the upgrade come back beside the newer-format vault, which is an older copy.
+        store._write_env_file({store.PIN_VERIFIER_KEY: store._build_verifier(MASTER),
+                               "PASSWORD_FILE_PATH": str(self.path), "VAULT_REQUIRED": "1"})
+        self.assertTrue(store.requires_upgrade(MASTER))
+        self.assertIsNone(store.unlock(MASTER))  # no session, so Open File is out of reach
+        for use in (lambda: store.change_plan(MASTER), lambda: store.change_pin(MASTER, NEXT)):
+            with self.assertRaises(store.VaultError) as refused:
+                use()
+            self.assertEqual(str(refused.exception), f"{self.path}: {OLDER} Put back the settings and this vault "
+                             "from the same backup, and try again.")
+        self.assertEqual(self.path.read_bytes(), older)
+
     def test_a_change_of_path_that_fails_leaves_the_record_where_it_was(self):
         store.set_pin(MASTER)
         self.assertIsNotNone(store.unlock(MASTER))

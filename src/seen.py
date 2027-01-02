@@ -1,9 +1,10 @@
 """The newest file of each vault that this computer has accepted, kept outside the vault files.
 
 A vault file says nothing about the files that came after it, so an older copy opens with the
-passphrase like any other. What tells the two apart is kept here: for each vault, the key, the
-epoch and the revision of the newest file that was opened or written on this computer. The record
-stands beside the settings, and is read and written under their lock.
+passphrase like any other. What tells the two apart is kept here: for each vault, the identifier
+of the key, the epoch and the revision of the newest file that was opened or written on this
+computer. It holds no key and nothing of what a vault holds. The record stands beside the
+settings, and is read and written under their lock.
 
 It is the memory of one computer and no more. Another computer has its own. Whoever can write both
 a vault and this record can put both back together. A record that is gone starts again with the

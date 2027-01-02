@@ -415,7 +415,15 @@ def _review(values, current, action):
         except vault4.PassphraseRefused:
             raise VaultError("Incorrect current passphrase.") from None
         reviewed.append((path, rotation.digest(data), result))
-    return review, reviewed, review.settle()
+    try:
+        rewritten = review.settle()
+    except vaults.NotNewest as older:
+        if is_current:
+            raise
+        # A profile that is not upgraded gets no session, so Open File is no way for it. Name one that is.
+        raise VaultError(f"{older.path}: {older.why} Put back the settings and this vault from the same backup, "
+                         "and try again.") from None
+    return review, reviewed, rewritten
 
 
 def change_plan(current):

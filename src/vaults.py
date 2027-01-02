@@ -15,13 +15,14 @@ class NotNewest(VaultError):
 
     `why` says it to the person in full sentences. The message adds what to do where nothing asks
     them: the place that lets them look at the file and decide is Open File. Where several files
-    were looked at, the message begins with the path of the one it is about.
+    were looked at, `path` is the one it is about, and the message begins with it.
     """
 
     def __init__(self, why, path=None):
         about = f"{path}: " if path else ""
         super().__init__(f"{about}{why} Open it with Open File to review it first.")
         self.why = why
+        self.path = path
 
 
 @dataclass(repr=False)  # no generated repr: it would print the key
@@ -101,7 +102,12 @@ def unlock(path, passphrase, memory, *, accept_older=None):
     elif why == accept_older:
         # This has to be kept: without it every read that follows is refused. A record that could not
         # be read is begun again here, on the person's yes, and nowhere else.
-        memory.record(opened.header, anew=why is UNREADABLE)
+        try:
+            memory.record(opened.header, anew=why is UNREADABLE)
+        except OSError:
+            # Name the file that stands in the way: the person can do something about that one.
+            raise VaultError("This computer's record of the vaults it has opened cannot be written, so this copy "
+                             f"is not taken. Check {memory.path}.") from None
     else:
         raise NotNewest(why)
     return Held(opened.master_key, opened.header), opened.entries
