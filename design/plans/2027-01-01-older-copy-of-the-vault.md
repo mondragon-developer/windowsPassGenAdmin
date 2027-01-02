@@ -2597,7 +2597,7 @@ It holds `.env` (the vault format, the active path and the other registered vaul
 with
 
 ```text
-It holds `.env` (the vault format, the active path and the other registered vaults) and, by default, `passwords.vault`. It also holds `seen.json`, the record of the newest file of each vault that this computer has opened or saved: see "Security boundaries" below. A backup may hold `seen.json` or not: restored together with a vault it raises no question, and without it the app asks once about the vault that was restored.
+It holds `.env` (the vault format, the active path and the other registered vaults) and, by default, `passwords.vault`. It also holds `seen.json`, the record of the newest file of each vault that this computer has opened or saved: see "Security boundaries" below. A backup may hold `seen.json` or not. Restored together with the vault, it raises no question. A vault restored without it is asked about when the record on this computer is newer than the vault; where there is no record, the vault is taken without a question.
 ```
 
 Replace
@@ -2730,7 +2730,7 @@ git commit -m "Say when the question about an older copy comes, and what it does
 - A copy "from before a change of passphrase" is answered as a wrong passphrase when it is in the current format. One in an older format is refused for its format.
 - When the record cannot be read, a session that is open locks; the question comes at unlock and in **Open File**.
 - The answer **Use this copy anyway** is what needs the record written, whatever it answers.
-- The README now says what becomes of `seen.json` in a backup.
+- The README now says what becomes of `seen.json` in a backup. The implementer's check caught a first wording that promised a question after every restore without it.
 
 This commit gets no review of its own: the review of the whole branch reads these same sentences.
 
