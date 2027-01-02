@@ -268,9 +268,10 @@ del dueño. Lo que sigue corrige, donde difiere, lo escrito más arriba.
 - **Un sí vale para la bóveda, no para un archivo.** La memoria guarda una sola
   marca por bóveda. Por eso un sí en **Open File** a una copia de la bóveda en
   uso deja esa copia como la más nueva de la bóveda hasta que la aplicación
-  vuelve a leer o a guardar el archivo en uso. Mientras tanto, una copia más
-  vieja de ese archivo abre sin pregunta si no es más vieja que la copia que se
-  miró. Después, la copia que se miró vuelve a ser una copia más vieja: al
+  vuelve a cargar o a guardar el archivo en uso. Mientras tanto, también en el
+  siguiente desbloqueo, una copia más vieja de ese archivo abre sin pregunta si
+  no es más vieja que la copia que se miró. La frase pedida de nuevo dentro de
+  una sesión no cierra ese hueco: compara y no mueve nada. Después, la copia que se miró vuelve a ser una copia más vieja: al
   abrirla, la aplicación pregunta otra vez, y una sesión que todavía la muestra
   se bloquea al tocarla. El README y la política de seguridad lo dicen, y dicen
   qué hacer: después de mirar un respaldo, pulsar **Load Passwords** antes de
@@ -283,8 +284,10 @@ del dueño. Lo que sigue corrige, donde difiere, lo escrito más arriba.
   es una copia más vieja del otro para esta computadora. **Change Path** de uno
   al otro se rechaza, y un sí en **Open File** no abre ese camino: desde ese sí
   el archivo en uso pasa a ser el viejo, y la frase que pide **Change Path**
-  termina la sesión. El camino que funciona es poner el archivo en el lugar de
-  la bóveda y desbloquearlo ahí. El README lo dice y una prueba lo fija.
+  termina la sesión. El camino que funciona: guardar antes una copia del
+  archivo en uso en otro lugar, porque sus entradas pueden ser distintas,
+  copiar el otro archivo a su lugar y desbloquearlo ahí. El README lo dice y
+  una prueba lo fija.
 - **La actualización junto a una copia más vieja.** El rechazo ya no señala
   **Open File**, que un perfil sin actualizar no puede alcanzar porque no tiene
   sesión. Dice que se repongan los ajustes y la bóveda desde el mismo respaldo.
@@ -293,7 +296,8 @@ del dueño. Lo que sigue corrige, donde difiere, lo escrito más arriba.
   página se bloquea, lo que responde que no y borra el campo de la frase.
 - **Un sí que no se puede anotar dice qué archivo revisar.** Cuando la memoria
   no se puede escribir, la respuesta nombra la ruta de `seen.json` en vez del
-  aviso general de almacenamiento. Borrar ese archivo empieza la memoria de
+  aviso general de almacenamiento, tanto si el sistema rechaza la escritura
+  como si lo escrito no se puede releer. Borrar ese archivo empieza la memoria de
   nuevo, y hasta que cada bóveda se abre otra vez la aplicación toma el primer
   archivo que se le muestra.
 - **La revisión de varios archivos entrega lo reescrito solo al cerrarse.**
