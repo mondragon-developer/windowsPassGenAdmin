@@ -67,13 +67,15 @@ como 2. Las cuentas, con los tiempos medidos en esta fase:
 
 | Qué | Minutos del cupo |
 |---|---|
-| Una pasada completa de `Checks` | unos 65, de los que unos 50 son de macOS |
-| Una solicitud que se fusiona: su pasada, la pasada en `master` y la construcción de Windows | unos 140 |
+| Una pasada de `Checks` en una solicitud de fusión, sin macOS | unos 15 |
+| Una pasada de `Checks` cuando un cambio llega a `master`, con macOS | unos 65, de los que unos 50 son de macOS |
+| Una solicitud que se fusiona: su pasada, la pasada en `master` y la construcción de Windows | unos 90 |
 | La pasada de los lunes, que solo audita dependencias | 1 |
 
-Con 2 000 minutos al mes alcanza para unas 14 solicitudes fusionadas. Son menos
+Con 2 000 minutos al mes alcanza para unas 22 solicitudes fusionadas. Son menos
 si a una solicitud se le envían cambios varias veces, porque cada envío es otra
-pasada: la solicitud de esta fase corrió `Checks` más de una docena de veces.
+pasada de unos 15 minutos: la solicitud de la fase 2 corrió `Checks` más de una
+docena de veces.
 Cuando el cupo se acaba, los trabajos no arrancan y todas las comprobaciones
 salen en rojo sin que haya nada mal.
 
@@ -94,18 +96,19 @@ Qué cubre el repositorio por sí mismo cuando GitHub no lo hace:
   comprobaciones en rojo, ni enviar directo a `master`. Eso solo lo impide la
   protección de rama.
 
-Si el repositorio queda privado con cuenta gratuita, hay un cambio que conviene
-pedir en ese mismo momento, no después: sacar el trabajo de macOS de las
-solicitudes de fusión y dejarlo para los envíos a `master` y para cuando se
-lance a mano. Cada pasada de una solicitud bajaría de unos 65 minutos del cupo
-a unos 15. Lo que se pierde: un fallo que solo ocurra en macOS se vería después
-de fusionar, no antes. Es un cambio de pocas líneas en `ci.yml`.
+Desde el 1 de enero de 2027, por decisión del dueño, el trabajo de macOS ya no
+corre en las solicitudes de fusión. Corre cuando un cambio llega a `master` y
+cuando el flujo se lanza a mano. Cada pasada de una solicitud bajó de unos 65
+minutos del cupo a unos 15. Lo que se pierde: un fallo que solo ocurra en macOS
+se ve después de fusionar, no antes.
 
 ## 2. Cómo entra un cambio a `master` desde ahora
 
 1. El cambio se hace en una rama y se abre una solicitud de fusión.
 2. GitHub corre `Checks` sola. Tarda unos cinco minutos.
-3. Con las cinco comprobaciones en verde, se fusiona. Con alguna en rojo, no.
+3. Con las cuatro comprobaciones en verde, se fusiona. Con alguna en rojo, no.
+   La quinta, la aplicación empaquetada en macOS, corre después, cuando el
+   cambio llega a `master`.
 
 Si la que falla es `Suite on Linux` con un mensaje que termina en
 `set its digest in AGREED to …`, alguien cambió el flujo, la configuración del
@@ -203,10 +206,13 @@ Disponible si el repositorio es público o la cuenta es Pro.
 - **Target branches:** Include default branch.
 - Marcar **Restrict deletions**, **Block force pushes** y **Require a pull
   request before merging**.
-- Marcar **Require status checks to pass** y añadir las cinco comprobaciones:
-  `Suite on Linux`, `Packaged app on windows-latest`,
-  `Packaged app on macos-latest`, `No secret in the history` y
-  `Dependencies without known vulnerabilities`.
+- Marcar **Require status checks to pass** y añadir las cuatro comprobaciones
+  que corren en cada solicitud: `Suite on Linux`,
+  `Packaged app on windows-latest`, `No secret in the history` y
+  `Dependencies without known vulnerabilities`. No añadir
+  `Packaged app on macos-latest`: en una solicitud no corre, y una
+  comprobación obligatoria que nunca llega deja la solicitud esperando para
+  siempre.
 
 Esta regla impide los envíos forzados a `master`, así que va después del
 apartado 3.
