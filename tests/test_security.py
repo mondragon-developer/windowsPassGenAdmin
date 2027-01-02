@@ -311,11 +311,42 @@ class Storage(Profile):
         self.assertEqual(len(store.read_passwords(str(self.path), held)), 3)
         with self.assertRaisesRegex(vaults.Locked, "Session locked"):
             store.read_passwords(str(backup), looked)
+        with self.assertRaises(vaults.NotNewest):  # and opening it asks again
+            store.open_file(str(backup), MASTER)
         # Until then the record stands at the copy: an older copy of the vault in use passes when it is not older.
         self.assertIsNotNone(store.open_file(str(backup), MASTER, accept_older=yes))
         self.path.write_bytes(saves[0])  # save 2 of 4
         self.assertIsNotNone(store.unlock(MASTER))
         self.assertEqual([entry["site"] for entry in self.entries()], ["one.invalid"])
+
+    def test_two_files_of_one_vault_that_each_got_a_new_key(self):
+        # What the README says of them: each is an older copy of the other for this computer, and the way
+        # from one to the other goes through the place of the vault, not through Change Path.
+        store.set_pin(MASTER)
+        self.assertIsNotNone(store.unlock(MASTER))
+        moved = self.home / "moved.vault"
+        moved.write_bytes(self.path.read_bytes())
+        store.set_password_file_path(str(moved), pin=MASTER)
+        store.save_password(**ITEM, file_path=str(moved), held=store.unlock(MASTER))
+        store.change_pin(MASTER, NEXT, rotate=True)
+        self.assertEqual(self.entries(NEXT, moved), [ITEM])
+        with self.assertRaises(vaults.NotNewest) as refused:
+            store.set_password_file_path(str(self.path), pin=NEXT)
+        # A yes in Open File does not open that way. The file in use is the older one from then on, and the
+        # passphrase that Change Path asks for ends the session.
+        self.assertIsNotNone(store.open_file(str(self.path), NEXT, accept_older=refused.exception.why))
+        with self.assertRaisesRegex(vaults.Locked, "Session locked"):
+            store.set_password_file_path(str(self.path), pin=NEXT)
+        self.assertEqual(Path(store.get_password_file_path()), moved)
+        with self.assertRaises(vaults.NotNewest) as asked:  # said of the file that went on
+            store.unlock(NEXT)
+        self.assertIsNotNone(store.unlock(NEXT, accept_older=asked.exception.why))
+        # In the place of the vault, the other file is unlocked like any copy that is put there.
+        moved.write_bytes(self.path.read_bytes())
+        with self.assertRaises(vaults.NotNewest) as asked:
+            store.unlock(NEXT)
+        self.assertIsNotNone(store.unlock(NEXT, accept_older=asked.exception.why))
+        self.assertEqual(self.entries(NEXT, moved), [])
 
     def test_a_change_whose_settings_cannot_be_written_has_moved_the_record_all_the_same(self):
         # Three registered files: the first, its copy that went on, and a third vault that is the active one.

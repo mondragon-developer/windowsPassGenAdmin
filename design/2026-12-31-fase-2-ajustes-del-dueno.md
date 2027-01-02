@@ -98,9 +98,11 @@ Qué cubre el repositorio por sí mismo cuando GitHub no lo hace:
 
 Desde el 1 de enero de 2027, por decisión del dueño, el trabajo de macOS ya no
 corre en las solicitudes de fusión. Corre cuando un cambio llega a `master` y
-cuando el flujo se lanza a mano. Cada pasada de una solicitud bajó de unos 65
-minutos del cupo a unos 15. Lo que se pierde: un fallo que solo ocurra en macOS
-se ve después de fusionar, no antes.
+cuando el flujo se lanza a mano. También corre con un envío a una rama de
+prueba `test/securepass-migration-*` o `test/securepass-security-*`, mientras
+existan: la sección 3 pide borrarlas. Cada pasada de una solicitud bajó de unos
+65 minutos del cupo a unos 15. Lo que se pierde: un fallo que solo ocurra en
+macOS se ve después de fusionar, no antes.
 
 ## 2. Cómo entra un cambio a `master` desde ahora
 
@@ -281,14 +283,14 @@ Disponible en cualquier caso. Dependabot hace dos cosas distintas.
 actualizaciones menores juntas. Una versión mayor de una acción llega sola, en
 su propia propuesta, para que se pueda decidir una por una. Las seis acciones
 están hoy en versiones mayores anteriores a la última, así que la primera
-semana pueden llegar hasta cinco propuestas, y cada una es una pasada completa
-de `Checks`.
+semana pueden llegar hasta cinco propuestas, y cada una es otra pasada de
+`Checks`: sin macOS, unos 15 minutos del cupo.
 
 Lo que una pasada en verde demuestra de una propuesta, y lo que no:
 
 | Acción | ¿La usa `Checks`? | Cómo probar su propuesta |
 |---|---|---|
-| `actions/checkout`, `actions/setup-python` | Sí | El verde de `Checks` basta |
+| `actions/checkout`, `actions/setup-python` | Sí | El verde de `Checks` basta para Linux y Windows. En macOS la propuesta se prueba después de fusionar, cuando llega a `master`. Para verlo antes: pestaña **Actions**, **Checks**, **Run workflow**, elegir la rama de la propuesta |
 | `actions/upload-artifact` | No | Pestaña **Actions**, **Build Windows EXE**, **Run workflow**, elegir la rama de la propuesta |
 | `actions/download-artifact`, `azure/login`, `softprops/action-gh-release` | No | Solo corren al publicar una versión. Aceptarlas justo antes de una publicación de prueba, o dejarlas abiertas hasta entonces |
 
