@@ -2585,7 +2585,7 @@ with
 
 ```text
 An edit affects the viewed vault. New entries go to the active vault.
-6. The app compares each vault file it opens with the newest one this computer has opened. If an older copy has taken its place, for example through a backup tool or a synced folder, and the passphrase you type opens it, the app says so and asks. Choose **Use this copy anyway** only if you put that copy there yourself, as when you restore a backup: what was saved after it is not in that file. In the console, type `use this copy`. A copy from before a change of passphrase opens only with the passphrase it had then: with your current one the app answers that the passphrase is incorrect. If the app says instead that its record cannot be read, it cannot tell whether the file is the newest. If you have no reason to think the file was replaced, choose **Use this copy anyway**: the record starts again. Then check that your latest entries are there.
+6. The app compares each vault file it opens with the newest one this computer has opened or saved. If an older copy has taken its place, for example through a backup tool or a synced folder, the app says so and asks when you unlock it or open it with **Open File**, once the passphrase you type has opened it. Choose **Use this copy anyway** only if you put that copy there yourself, as when you restore a backup: what was saved after it is not in that file. In the console, type `use this copy`. A copy in the current format from before a change of passphrase opens only with the passphrase it had then: with your current one the app answers that the passphrase is incorrect. If the app says instead that its record cannot be read, it cannot tell whether the file is the newest. If you have no reason to think the file was replaced, choose **Use this copy anyway**: the record starts again. Then check that your latest entries are there.
 ```
 
 Replace
@@ -2597,7 +2597,7 @@ It holds `.env` (the vault format, the active path and the other registered vaul
 with
 
 ```text
-It holds `.env` (the vault format, the active path and the other registered vaults) and, by default, `passwords.vault`. It also holds `seen.json`, the record of the newest file of each vault that this computer has opened: see "Security boundaries" below.
+It holds `.env` (the vault format, the active path and the other registered vaults) and, by default, `passwords.vault`. It also holds `seen.json`, the record of the newest file of each vault that this computer has opened or saved: see "Security boundaries" below. A backup may hold `seen.json` or not: restored together with a vault it raises no question, and without it the app asks once about the vault that was restored.
 ```
 
 Replace
@@ -2609,7 +2609,7 @@ The app does not yet remember the newest file it has seen: an older valid copy p
 with
 
 ```text
-Beside its settings, in `seen.json`, the app keeps a record of the newest file of each vault that this computer has opened or saved: identifiers and counts, no key. An older copy put in its place is not used just because its passphrase opens it: unlocking and **Open File** say why and ask, a session that is open locks without reading or writing it, and a change of passphrase or of path refuses it. Where several files were looked at, the refusal says which one. One kind of older copy does not stop a change of passphrase: a file left registered after its vault was moved by copying, when the newest file of that vault is registered too. The question, and the refusal that names a file, come only after a passphrase has opened that file: a copy that needs another passphrase is answered there as a wrong passphrase. A session that is open needs no passphrase to notice, and locks. The record belongs to this computer. Whatever puts back both it and the vault leaves nothing to compare: someone who can write both, or a backup that restores both, as a restore of the whole folder does when the vault is in it. A computer without the record takes the first file it is shown, and a file changed on another computer from an older copy passes when its key was replaced more often than this computer knows of, or when it has the same key and a save number that is not lower. If the record cannot be written, the app goes on working and the record stays behind until it can. One thing needs the record written: taking an older copy with **Use this copy anyway**.
+Beside its settings, in `seen.json`, the app keeps a record of the newest file of each vault that this computer has opened or saved: identifiers and counts, no key. An older copy put in its place is not used just because its passphrase opens it: unlocking and **Open File** say why and ask, a session that is open locks without reading or writing it, and a change of passphrase or of path refuses it. Where several files were looked at, the refusal says which one. One kind of older copy does not stop a change of passphrase: a file left registered after its vault was moved by copying, when the newest file of that vault is registered too. The question, and the refusal that names a file, come only after a passphrase has opened that file: a copy that needs another passphrase is answered there as a wrong passphrase. A session that is open needs no passphrase to notice, and locks. The record belongs to this computer. Whatever puts back both it and the vault leaves nothing to compare: someone who can write both, or a backup that restores both, as a restore of the whole folder does when the vault is in it. A computer without the record takes the first file it is shown, and a file changed on another computer from an older copy passes when its key was replaced more often than this computer knows of, or when it has the same key and a save number that is not lower. If the record cannot be written, the app goes on working and the record stays behind until it can. One thing needs the record written: the answer **Use this copy anyway**, which is kept in it.
 ```
 
 Replace
@@ -2621,7 +2621,7 @@ every registered 1.2.2 vault upgraded together, and an optional key replacement 
 with
 
 ```text
-every registered 1.2.2 vault upgraded together, and an optional key replacement when the passphrase changes. Notice an older copy of a vault: a record, beside the settings, of the newest file this computer has opened, and a question before an older one is used.
+every registered 1.2.2 vault upgraded together, and an optional key replacement when the passphrase changes. Notice an older copy of a vault: a record, beside the settings, of the newest file this computer has opened or saved, and a question before an older one is used.
 ```
 
 - [ ] **Step 2: The security policy**
@@ -2638,7 +2638,7 @@ with
 
 ```text
 | Someone alters the vault file | A change to the header or to the entries is detected when the vault is opened, and nothing is shown. |
-| An older copy of the vault takes the place of the current one: a backup tool restores that file, a synced folder brings it back, or someone replaces it | Beside its settings the computer keeps a record of the newest file of each vault that it has opened or saved. The record holds identifiers and counts from the file's header: no key, and nothing of what the vault holds. A file that is older than that is not used as it is. A session that is open locks without reading or writing it. When a passphrase is typed and opens such a file, the app says why and asks. A change of passphrase that finds another registered file to be an older copy stops and names that file, unless the newest file of the same vault is registered too. The next section says what this does not cover. |
+| An older copy of the vault takes the place of the current one: a backup tool restores that file, a synced folder brings it back, or someone replaces it | Beside its settings the computer keeps a record of the newest file of each vault that it has opened or saved. The record holds identifiers and counts from the file's header: no key, and nothing of what the vault holds. A file that is older than that is not used as it is. A session that is open locks without reading or writing it. When you unlock such a file, or open it with **Open File**, and the passphrase opens it, the app says why and asks. A change of path to such a file is refused. A change of passphrase that finds another registered file to be an older copy stops and names that file, unless the newest file of the same vault is registered too. The next section says what this does not cover. |
 ```
 
 Replace
@@ -2650,7 +2650,7 @@ Replace
 with
 
 ```text
-- An older copy of the vault, in these cases. The record of the newest file is kept on this computer, beside the settings. Whatever puts back both the vault and the record leaves nothing to compare: someone who can write both files, and also a backup or a synced folder that restores both. By default the vault is in the folder of the settings, so a restore of that whole folder does it. A computer that has never opened the vault, or whose record was deleted, takes the first file it is shown. A copy that the passphrase you type does not open, such as one from before a change of passphrase, is answered as a wrong passphrase: nothing is said about its age until the passphrase it had opens it. A file that was changed on another computer, starting from an older copy, passes here in two cases: its key was replaced more often than this computer knows of, or it has the same key and a save number that is not lower than the one recorded. The record compares counts, and does not know which file a count came from. When the record cannot be written, or a change of passphrase is cut short after its files are written and before the record has followed, the record stays behind the files until they are opened again: in between, it tells less. When the record cannot be read, the app asks about every file it opens, and a yes starts the record again with that one vault. And once you choose **Use this copy anyway**, that copy is the newest for this computer.
+- An older copy of the vault, in these cases. The record of the newest file is kept on this computer, beside the settings. Whatever puts back both the vault and the record leaves nothing to compare: someone who can write both files, and also a backup or a synced folder that restores both. By default the vault is in the folder of the settings, so a restore of that whole folder does it. A computer that has never opened the vault, or whose record was deleted, takes the first file it is shown. A copy in the current format that the passphrase you type does not open, such as one from before a change of passphrase, is answered as a wrong passphrase: nothing is said about its age until the passphrase it had opens it. A file that was changed on another computer, starting from an older copy, passes here in two cases: its key was replaced more often than this computer knows of, or it has the same key and a save number that is not lower than the one recorded. The record compares counts, and does not know which file a count came from. When the record cannot be written, or a change of passphrase is cut short after its files are written and before the record has followed, the record stays behind the files until they are opened again: in between, it tells less. When the record cannot be read, a session that is open locks, and the app asks about every file you unlock or open: a yes starts the record again with that one vault. And once you choose **Use this copy anyway**, that copy is the newest for this computer.
 ```
 
 - [ ] **Step 3: The design**
@@ -2721,6 +2721,26 @@ Put the three files in place as Steps 1, 2 and 3 give them. Check every sentence
 ```bash
 git add README.md SECURITY.md design/2026-12-30-sincronizacion-y-acceso-de-emergencia.md
 git commit -m "Say when the question about an older copy comes, and what it does not cover" -m "The texts said the app says why and asks whenever an older copy is in place. It does so once the passphrase has opened the file: a copy from before a change of passphrase is answered as a wrong passphrase. They now say that, and that a restore of the whole folder takes the record back with the vault, what to answer when the record cannot be read, and that the record is of files opened or saved. The README's storage paragraph and changelog name the record."
+```
+
+**Amended once more, after the review of that change.** The review confirmed the seven corrections and the dialog's title, and left wording that was still wider than the code in places. Seven such sentences are made exact here, and the three files are given above as they stand after it.
+
+- The README said "opened" in three places where the record also follows a save.
+- "The app says so and asks" applies when a vault is unlocked or opened with **Open File**. A change of path refuses, and says why.
+- A copy "from before a change of passphrase" is answered as a wrong passphrase when it is in the current format. One in an older format is refused for its format.
+- When the record cannot be read, a session that is open locks; the question comes at unlock and in **Open File**.
+- The answer **Use this copy anyway** is what needs the record written, whatever it answers.
+- The README now says what becomes of `seen.json` in a backup.
+
+This commit gets no review of its own: the review of the whole branch reads these same sentences.
+
+- [ ] **Step 8: Make seven sentences as narrow as the code**
+
+Put `README.md` and `SECURITY.md` in place as Steps 1 and 2 give them, check each changed sentence against the code, and run the guard: `python -m unittest discover -s tests -p "test_workflows.py"`, 5 tests, OK.
+
+```bash
+git add README.md SECURITY.md
+git commit -m "Make seven sentences about the older copy as narrow as the code" -m "The record follows a save as well as an open. The app asks when a vault is unlocked or opened with Open File, and refuses a change of path. A copy from before a change of passphrase is answered as a wrong passphrase when it is in the current format. When the record cannot be read a session that is open locks. The answer Use this copy anyway is what needs the record written. And the README says what becomes of the record in a backup."
 ```
 
 ---
